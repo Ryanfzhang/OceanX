@@ -1,6 +1,6 @@
 ---
 name: ocean-data-acquisition
-description: Handle explicitly requested ocean-data acquisition, including download instructions, user-run scripts or authorized downloads, with verified product provenance.
+description: Acquire requested ocean or atmospheric data, including ERA5 reanalysis and NOAA GHCN-Daily station records, through download instructions, user-run scripts or authorized downloads.
 metadata:
   origin: oceanmind
   roles:
@@ -20,6 +20,8 @@ Read only the reference for the requested product; these are supporting files, n
 - Copernicus Marine: [references/cmems.md](/skills/ocean-data-acquisition/references/cmems.md).
 - MODIS: [references/modis.md](/skills/ocean-data-acquisition/references/modis.md).
 - SeaWiFS: [references/seawifs.md](/skills/ocean-data-acquisition/references/seawifs.md).
+- ERA5 atmospheric reanalysis (Copernicus Climate Data Store): [references/era5.md](/skills/ocean-data-acquisition/references/era5.md).
+- NOAA GHCN-Daily station observations: [references/ghcn-daily.md](/skills/ocean-data-acquisition/references/ghcn-daily.md).
 
 ## Product selection
 
