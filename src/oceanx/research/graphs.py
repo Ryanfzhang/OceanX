@@ -669,11 +669,13 @@ SEARCH_ROLES = frozenset({"literature_reproduction_expert", SINGLE_AGENT, HELPER
 QUICK_ROLES = frozenset({SINGLE_AGENT, HELPER})
 
 
-def services(config, role: str, run: AgentRun | None = None) -> OceanToolServices:
+def services(config, role: str, run: AgentRun | None = None, *, model_profile=None) -> OceanToolServices:
     h = host()
     c = config["configurable"]
-    model_profile = load_model_profile("coordinator" if role == "coordinator" else "expert")
+    model_profile = model_profile or load_model_profile("coordinator" if role == "coordinator" else "expert")
     from oceanx.model_config import profile_supports_vision
+    from oceanx.research.review import LIBRARY_FROZEN_ENV
+    from oceanx.wiki import Wiki, WikiAccess, model_origin
     return OceanToolServices(
         workspace_id=c["workspace_id"], task_id=c["task_id"], store=h.store,
         artifacts=h.artifact_service, provider_id=model_profile.provider,
@@ -694,6 +696,13 @@ def services(config, role: str, run: AgentRun | None = None) -> OceanToolService
         paper_selection_sink=(lambda payload, context: h.router._request_paper_selection(
             workspace_id=c["workspace_id"], task_id=c["task_id"], payload=payload, context=context))
         if role in {"literature_reproduction_expert", SINGLE_AGENT} else None,
+        # A frozen library (an experiment arm) and the web entry read the wiki but leave nothing for
+        # its writer.
+        wiki=WikiAccess(Wiki.for_paths(h.paths), task_id=c["task_id"],
+                        workspace_id=c["workspace_id"], request_id=c["request_id"],
+                        provider=model_origin(model_profile),
+                        capture=not os.environ.get(LIBRARY_FROZEN_ENV)
+                        and getattr(h.router, "keeps_wiki", False)),
     )
 
 
@@ -869,7 +878,8 @@ async def build(config, role: str, *, run: AgentRun | None = None, middleware=No
                 subagents=None, suffix="", routing=""):
     from oceanx.context import OceanContextBuilder
 
-    svc = services(config, role, run)
+    model_profile = load_model_profile("coordinator" if role == "coordinator" else "expert")
+    svc = services(config, role, run, model_profile=model_profile)
     c = config["configurable"]
     context_builder = OceanContextBuilder(store=host().store, paths=host().paths)
     research = research_mode(config)
@@ -901,7 +911,8 @@ async def build(config, role: str, *, run: AgentRun | None = None, middleware=No
     # The single agent and its helpers get a long command back as a job; the team waits until it ends.
     filesystem, working_directory = task_backend(host(), config, run=run, library=library,
                                                  wait_seconds=JOB_WAIT_SECONDS if quick else None,
-                                                 code_seconds=None if quick else RESEARCH_CODE_SECONDS)
+                                                 code_seconds=None if quick else RESEARCH_CODE_SECONDS,
+                                                 wiki_provider=svc.wiki.provider)
     # The paper skill stays in the single agent's instructions once opened, with the repro_spec.md it
     # has the agent write in its working directory, and the originals it names come with the agent's
     # own figures; this middleware comes first, so that the notice of the last call still ends them.
@@ -1020,6 +1031,9 @@ async def build(config, role: str, *, run: AgentRun | None = None, middleware=No
                "and time ranges; reuse them rather than re-inspecting the files."
                "\nDataset and workspace context:\n"
                + json.dumps(context.payload, ensure_ascii=False))
+    if not discussion and svc.wiki is not None:
+        # The project wiki's pages that match the request (wiki.py); /wiki/ holds them read-only.
+        prompt += svc.wiki.context(c.get("original_question", ""))
     if role == "coordinator" and research and WRITING_SKILL in learned:
         prompt += "\n" + FINAL_ANSWER_SKILL_RULE
     prompt += suffix
@@ -1032,7 +1046,7 @@ async def build(config, role: str, *, run: AgentRun | None = None, middleware=No
         else "all"
     )
     graph = await build_deep_agent_graph(
-        profile=load_model_profile("coordinator" if role == "coordinator" else "expert"),
+        profile=model_profile,
         tools=tool_registry, system_prompt=prompt,
         cwd=Path(c["workspace_path"]), operation_id_factory=host().router._operation_id,
         subagents=subagents or [], middleware=middleware,

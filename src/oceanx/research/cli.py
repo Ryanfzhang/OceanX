@@ -219,4 +219,60 @@ def snapshot(
         raise typer.BadParameter(str(exc)) from exc
 
 
+wiki_app = typer.Typer(help="The project wiki: add a source by hand, write waiting sources, search.",
+                       no_args_is_help=True)
+research_app.add_typer(wiki_app, name="wiki")
+
+
+def _wiki(project: Path):
+    from oceanx.storage import OceanPaths
+    from oceanx.wiki import Wiki
+    return Wiki.for_paths(OceanPaths.for_project(project.expanduser()))
+
+
+@wiki_app.command("add")
+def wiki_add(
+    source: Path = typer.Argument(..., exists=True, dir_okay=False, help="A PDF, Markdown or text file."),
+    project: Path = typer.Option(..., "--project"),
+) -> None:
+    """Put a source in the wiki's inbox; `ocean research wiki write` writes its pages."""
+    wiki = _wiki(project)
+    if source.suffix.lower() == ".pdf":
+        queued = wiki.queue_pdf(source)
+    else:
+        queued = wiki.queue(kind="file", text=source.read_text(encoding="utf-8", errors="replace"),
+                            title=source.stem, original=source)
+    typer.echo(f"queued {source.name} as {queued}" if queued else
+               f"{source.name} was not queued: it is already kept or waiting, or has too little text")
+
+
+@wiki_app.command("write")
+def wiki_write(
+    project: Path = typer.Option(..., "--project"),
+    model_role: str = typer.Option("expert", "--model-role", help="The model profile that writes the pages."),
+    limit: int = typer.Option(5, "--limit", min=1, help="At most this many sources."),
+) -> None:
+    """Write explicitly added sources. Automatic captures wait for their request's backend upkeep."""
+    from oceanx.research.llm import default_llm
+    _echo(_wiki(project).ingest(default_llm(model_role), limit=limit))
+
+
+@wiki_app.command("search")
+def wiki_search(
+    query: str = typer.Argument(...),
+    project: Path = typer.Option(..., "--project"),
+    limit: int = typer.Option(8, "--limit", min=1),
+) -> None:
+    """The pages that match a query, as a task would be shown them."""
+    _echo(_wiki(project).search(query, limit=limit))
+
+
+@wiki_app.command("index")
+def wiki_index(project: Path = typer.Option(..., "--project")) -> None:
+    """Rewrite index.md and review.md, after pages were edited, moved or deleted by hand."""
+    wiki = _wiki(project)
+    wiki.write_index()
+    typer.echo(f"{len(wiki.pages())} pages in {wiki.root}")
+
+
 __all__ = ["research_app"]

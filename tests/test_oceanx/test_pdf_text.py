@@ -236,7 +236,7 @@ async def test_the_single_agent_keeps_the_paper_skill_from_the_call_after_it_ope
                                    "request_id": "req_paper"}}
         monkeypatch.setattr(graphs, "host", lambda: host)
         monkeypatch.setattr(graphs, "load_model_profile",
-                            lambda _: SimpleNamespace(provider="openai"))
+                            lambda _: SimpleNamespace(provider="openai", base_url=None))
         monkeypatch.setattr("oceanx.research.metering.CallMeter",
                             lambda *args, **kwargs: BaseCallbackHandler())
         read = {"name": "read_file", "args": {"file_path": PAPER_SKILL}, "id": "skill"}
@@ -303,7 +303,7 @@ async def test_the_single_agent_sees_the_original_when_it_opens_its_own_figure(t
                                    "task_id": task.task_id, "thread_id": "paper",
                                    "request_id": "req_paper"}}
         monkeypatch.setattr(graphs, "host", lambda: host)
-        monkeypatch.setattr(graphs, "load_model_profile", lambda _: SimpleNamespace(provider="openai"))
+        monkeypatch.setattr(graphs, "load_model_profile", lambda _: SimpleNamespace(provider="openai", base_url=None))
         monkeypatch.setattr("oceanx.research.metering.CallMeter",
                             lambda *args, **kwargs: BaseCallbackHandler())
         scratch = host.task_workspace_projector.ensure_task_root(task.task_id) / "agents" / "coordinator" / "scratch"

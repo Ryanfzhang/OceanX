@@ -301,7 +301,7 @@ scientific analysis or snapshotting all existing outputs on every file read.
         return self.files.delete(file_path)
 
 
-def task_backend(host, config, *, run, library, wait_seconds=None, code_seconds=None):
+def task_backend(host, config, *, run, library, wait_seconds=None, code_seconds=None, wiki_provider=None):
     """Same filesystem capabilities for every role, no startup Python inspection. With ``wait_seconds``
     an agent's command still running then goes on as a job (command_jobs.py); with ``code_seconds``
     each command stops after that (the research team, expert_execution.RESEARCH_CODE_SECONDS)."""
@@ -361,8 +361,13 @@ def task_backend(host, config, *, run, library, wait_seconds=None, code_seconds=
     sandbox = ResearchSandbox(service=service, work_root=work_root, read_roots=read_roots,
                               record_command=record_command if run else None,
                               task_id=c["task_id"], wait_seconds=wait_seconds)
+    from oceanx.wiki import Wiki, WikiPolicy
+    wiki = Wiki.for_paths(host.paths)
+    policy = WikiPolicy(host.store, wiki_provider or {}, workspace_id=c["workspace_id"])
     return skill_backend(
         library,
         default=sandbox,
         artifacts_root=str(runtime_root / "context"),
+        wiki=wiki.root,
+        wiki_raw_allowed=lambda source_id: policy.read_raw(wiki.uses(source_id)),
     ), sandbox.cwd

@@ -43,6 +43,7 @@ from oceanx.protocol.v2.models import (
 )
 from oceanx.sandbox.runtime_probe import runtime_capabilities
 from oceanx.web_search import WebSearchTool
+from oceanx.wiki import WikiAccess
 
 
 class OceanToolInput(BaseModel):
@@ -79,6 +80,9 @@ class OceanToolServices:
     code_seconds: float | None = None
     exploration_belief_sampler: Callable[[str, str], Awaitable[dict]] | None = None
     native_vision: bool = False
+    # The project wiki: web_search lists its matching pages first, and what agents read is kept for
+    # the writer that runs after the request (wiki.py).
+    wiki: WikiAccess | None = None
 
 
 @dataclass(frozen=True)
@@ -612,8 +616,11 @@ def create_ocean_tool_registry(services: OceanToolServices) -> ToolRegistry:
 
 
 def _create_web_search_tool(services: OceanToolServices) -> WebSearchTool:
-    del services
-    return WebSearchTool()
+    wiki = services.wiki
+    if wiki is None:
+        return WebSearchTool()
+    return WebSearchTool(on_response=lambda response, context: wiki.searched(response.results),
+                         wiki_pages=wiki.pages)
 
 
 def create_ocean_lead_tool_registry(services: OceanToolServices) -> ToolRegistry:
@@ -631,7 +638,7 @@ def create_ocean_expert_tool_registry(services: OceanToolServices) -> ToolRegist
     if "web.search" in services.skill_capabilities:
         registry.register(_create_web_search_tool(services))
     if "jina.reader" in services.skill_capabilities:
-        registry.register(JinaReaderTool())
+        registry.register(JinaReaderTool(on_read=services.wiki.read if services.wiki else None))
     if services.paper_selection_sink is not None:
         registry.register(OceanRequestPaperSelectionTool(services))
     if services.expert_code_execution is not None:

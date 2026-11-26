@@ -362,7 +362,7 @@ async def build_deep_agent_graph(*, profile, tools, system_prompt, cwd, operatio
     from oceanx.native_skills import skill_backend, skill_permissions
     backend = filesystem_backend if filesystem_backend is not None else (
         skill_backend(skill_library) if skill_library is not None else StateBackend())
-    permissions = skill_permissions() if skill_library is not None else []
+    permissions = skill_permissions(backend) if skill_library is not None else []
     domain_tools = list(tools.as_langchain_tools(cwd=cwd, operation_id_factory=operation_id_factory))
     if research_tree is not None:
         from oceanx.research.tree_tools import research_tree_tool

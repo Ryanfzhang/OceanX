@@ -95,6 +95,8 @@ class WebTaskCacheCleaner(TaskCacheCleaner):
 class WebRequestRouter(OceanRequestRouter):
     """Native task routing with web-only review/learning hooks disabled."""
 
+    keeps_wiki = False
+
     @classmethod
     def from_native(cls, native):
         # Adopt the freshly initialized native state without running recovery a

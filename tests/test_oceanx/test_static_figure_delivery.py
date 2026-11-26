@@ -520,7 +520,7 @@ async def test_a_static_run_shows_no_model_a_plotting_interface(tmp_path, monkey
         _client, _recorder, context = await _open_workspace(host, workspace)
         task = host.store.create_research_task(workspace_id=context["workspace_id"], title="Static figures")
         monkeypatch.setattr(graphs, "host", lambda: host)
-        monkeypatch.setattr(graphs, "load_model_profile", lambda _: SimpleNamespace(provider="openai"))
+        monkeypatch.setattr(graphs, "load_model_profile", lambda _: SimpleNamespace(provider="openai", base_url=None))
         monkeypatch.setattr("oceanx.model_config.profile_supports_vision", lambda _profile: True)
         monkeypatch.setattr("oceanx.research.metering.CallMeter", lambda *args, **kwargs: BaseCallbackHandler())
         seen = {}

@@ -15,6 +15,17 @@ Use this workflow for literature discovery, comparison, paper-backed ideation, o
 reproduction question. It adapts the progressive-reading approach of EvoSkills Paper Navigator to
 OceanX's existing `web_search` and direct `jina_reader` connections.
 
+## Check the project wiki first
+
+- The project wiki at `/wiki/` keeps what earlier tasks read: one page per source under
+  `/wiki/sources/`, pages on concepts, phenomena and datasets beside them, and each source's text
+  under `/wiki/raw/`. Your context lists the pages that match the request, if any, and `web_search`
+  lists the pages that match its query before its web results.
+- Read those pages before you search, and search the web for what they do not cover. A page
+  summarises its sources: attribute a conclusion to the source the page names, check a number in that
+  source's text before relying on it, and treat a source read only as a search result as unread.
+- OceanX updates the wiki after the task from the sources you read; you never write to it.
+
 ## Discover before reading
 
 - Search in short, purposeful rounds. Use titles, authors, dates, abstracts, and snippets to build a

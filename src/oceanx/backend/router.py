@@ -242,6 +242,10 @@ async def _coordinator_events(engine, text: str, request_id: str):
 class OceanRequestRouter:
     """Route validated envelopes while keeping authority and durability server-side."""
 
+    # Whether what the agents read is kept for the project wiki's writer (wiki.py), which runs after
+    # each request in _schedule_research_consolidation; an entry without that upkeep keeps nothing.
+    keeps_wiki = True
+
     def __init__(
         self,
         *,
@@ -1514,14 +1518,32 @@ class OceanRequestRouter:
             _LOGGER.exception("The meta-agent's library review failed; records were kept current")
             return self._update_library(workspace_id, review=False, wait=False)
 
+    def _wiki_upkeep(self, workspace_id: str, task_id: str | None) -> dict | None:
+        """Consume recorded uses whose own requests delivered. Capture never takes the writer lock;
+        a busy writer leaves those durable associations for a later upkeep."""
+        from oceanx.research.review import LIBRARY_FROZEN_ENV
+        from oceanx.wiki import Wiki, WikiPolicy, model_origin
+        if os.environ.get(LIBRARY_FROZEN_ENV) or self._closing:
+            return None
+        from oceanx.model_config import load_model_profile
+        from oceanx.research.llm import default_llm
+
+        wiki = Wiki.for_paths(self.task_workspace_projector.paths)
+        profile = load_model_profile("expert", require_api_key=False)
+        policy = WikiPolicy(self.store, model_origin(profile))
+        if not wiki.pending(policy):
+            return None
+        return wiki.ingest(default_llm("expert", profile=profile), policy=policy, stop=lambda: self._closing)
+
     def _schedule_research_consolidation(self, request: RequestEnvelope) -> None:
-        """Keep the project's library current after research requests, off the request path."""
+        """Keep the project's library and wiki current after research requests, off the request path."""
         if self._closing or self.task_workspace_projector is None:
             return
         try:
             workspace_id = self._workspace_id(request)
         except RequestStoreError:
             return
+        task_id = self._task_id(request)
 
         async def run() -> None:
             try:
@@ -1529,7 +1551,14 @@ class OceanRequestRouter:
             except Exception:  # noqa: BLE001 - maintenance must never affect research
                 _LOGGER.exception("Research library upkeep failed")
 
+        async def write_wiki() -> None:
+            try:
+                await asyncio.to_thread(self._wiki_upkeep, workspace_id, task_id)
+            except Exception:  # noqa: BLE001 - nor must the wiki
+                _LOGGER.exception("Wiki upkeep failed")
+
         asyncio.get_running_loop().create_task(run())
+        asyncio.get_running_loop().create_task(write_wiki())
 
     def _start_library_update(self, client: BackendClient, request: ResearchLibraryUpdateRequest) -> None:
         """Run "Update now" off the connection's request loop; the reply is sent when it is done.

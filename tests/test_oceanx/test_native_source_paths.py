@@ -72,7 +72,7 @@ async def test_imported_source_path_reaches_native_graph(
         }
         monkeypatch.setattr(graphs, "host", lambda: host)
         monkeypatch.setattr(
-            graphs, "load_model_profile", lambda _: SimpleNamespace(provider="openai")
+            graphs, "load_model_profile", lambda _: SimpleNamespace(provider="openai", base_url=None)
         )
         monkeypatch.setattr(
             "oceanx.research.metering.CallMeter", lambda *args, **kwargs: BaseCallbackHandler()

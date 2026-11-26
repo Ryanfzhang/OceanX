@@ -8,7 +8,9 @@ database.  The returned Markdown remains ordinary tool context.
 from __future__ import annotations
 
 import ipaddress
+import logging
 import os
+from collections.abc import Callable
 from urllib.parse import urlparse
 
 import httpx
@@ -20,6 +22,8 @@ from oceanx.agent_tools import (
     ToolExecutionContext,
     ToolResult,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 JINA_READER_ENDPOINT = "https://r.jina.ai"
 # A whole paper must still leave room for the delegated question, prior evidence, and
@@ -84,8 +88,11 @@ class JinaReaderTool(BaseTool):
         endpoint: str = JINA_READER_ENDPOINT,
         api_key: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        on_read: Callable[[str, str], None] | None = None,
     ) -> None:
         self._endpoint = endpoint.rstrip("/")
+        # Called with the URL and the whole Markdown of each source read (the project wiki keeps it).
+        self._on_read = on_read
         self._api_key = (
             api_key if api_key is not None else os.getenv("JINA_API_KEY", "").strip()
         )
@@ -128,6 +135,11 @@ class JinaReaderTool(BaseTool):
                 output=f"jina_reader returned no readable Markdown for {arguments.url}",
                 is_error=True,
             )
+        if self._on_read is not None:
+            try:
+                self._on_read(arguments.url, markdown)
+            except Exception:  # noqa: BLE001 - keeping a copy never stops the reading
+                _LOGGER.warning("Could not keep the text of %s", arguments.url, exc_info=True)
         if len(markdown) > MAX_JINA_MARKDOWN_CHARS:
             markdown = (
                 markdown[:MAX_JINA_MARKDOWN_CHARS].rstrip()

@@ -57,7 +57,8 @@ class WebSearchTool(BaseTool):
     name = "web_search"
     description = (
         "Search the current web through Exa and return bounded titles, URLs, snippets, "
-        "authors, and publication dates. Use only for external or time-sensitive evidence."
+        "authors, and publication dates; pages of the project wiki that match the query come "
+        "first. Use only for external or time-sensitive evidence."
     )
     input_model = WebSearchToolInput
 
@@ -66,9 +67,12 @@ class WebSearchTool(BaseTool):
         *,
         endpoint: str = EXA_HOSTED_MCP_ENDPOINT,
         on_response: Callable[[WebSearchResponse, ToolExecutionContext], None] | None = None,
+        wiki_pages: Callable[[str], list[dict]] | None = None,
     ) -> None:
         self._endpoint = endpoint
         self._on_response = on_response
+        # The project wiki is consulted before the web: its matching pages lead the result (wiki.py).
+        self._wiki_pages = wiki_pages
 
     def effect_for(self, arguments: WebSearchToolInput) -> ToolEffect:
         del arguments
@@ -77,6 +81,10 @@ class WebSearchTool(BaseTool):
     async def execute(
         self, arguments: WebSearchToolInput, context: ToolExecutionContext
     ) -> ToolResult:
+        wiki = {}
+        if self._wiki_pages is not None and (pages := self._wiki_pages(arguments.query)):
+            from oceanx.wiki import SEARCH_NOTE
+            wiki = {"wiki_note": SEARCH_NOTE, "wiki_pages": pages}
         body = {
             "jsonrpc": "2.0",
             "id": 1,
@@ -110,15 +118,20 @@ class WebSearchTool(BaseTool):
                 ),
             )
         except (httpx.HTTPError, json.JSONDecodeError, TypeError, ValueError) as exc:
-            return ToolResult(output=f"web_search failed: {exc}", is_error=True)
+            return ToolResult(output=f"web_search failed: {exc}" + _wiki_text(wiki), is_error=True)
         if not parsed.results:
-            return ToolResult(output="web_search returned no parseable results", is_error=True)
+            return ToolResult(output="web_search returned no parseable results" + _wiki_text(wiki),
+                              is_error=True)
         if self._on_response is not None:
             self._on_response(parsed, context)
         return ToolResult(
-            output=json.dumps(parsed.model_dump(mode="json"), ensure_ascii=False),
+            output=json.dumps({**wiki, **parsed.model_dump(mode="json")}, ensure_ascii=False),
             metadata={"display": "activity", "provider": "exa"},
         )
+
+
+def _wiki_text(wiki: dict) -> str:
+    return "\n" + json.dumps(wiki, ensure_ascii=False) if wiki else ""
 
 
 def _parse_mcp_text(body: str) -> str:

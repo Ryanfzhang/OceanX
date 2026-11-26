@@ -161,12 +161,51 @@ def prepare_skill_library(root: Path, *, role: str, capabilities=(), revisions=N
     return target
 
 
-def skill_backend(library: Path, *, default=None, artifacts_root="/"):
-    return CompositeBackend(default=default if default is not None else StateBackend(), routes={
+class WikiBackend(FilesystemBackend):
+    """The wiki mount checks raw-source disclosure on each read, including grep and downloads."""
+
+    def __init__(self, root: Path, raw_allowed: Callable[[str], bool]):
+        super().__init__(root_dir=root, virtual_mode=True)
+        self.raw_allowed = raw_allowed
+
+    def _resolve_path(self, key: str) -> Path:
+        path = super()._resolve_path(key)
+        parts = path.relative_to(self.cwd).parts
+        if len(parts) > 1 and parts[0] == "raw" and not self.raw_allowed(parts[1]):
+            raise PermissionError("This source's raw files are not allowed by the current disclosure policy")
+        return path
+
+    def grep(self, pattern, path=None, glob=None, *, max_count=None, context_lines=0):
+        result = super().grep(pattern, path, glob, max_count=max_count, context_lines=context_lines)
+        matches = []
+        for match in result.matches or []:
+            try:
+                self._resolve_path(match["path"])
+            except (ValueError, PermissionError):
+                continue
+            matches.append(match)
+        result.matches = matches
+        return result
+
+
+def skill_backend(library: Path, *, default=None, artifacts_root="/", wiki: Path | None = None,
+                  wiki_raw_allowed: Callable[[str], bool] | None = None):
+    """The task's files, with the skills and references of its library and, when the project has
+    one, the project wiki at /wiki/ (wiki.py), all three read-only."""
+    routes = {
         "/skills/": FilesystemBackend(root_dir=library / "skills", virtual_mode=True),
         "/references/": FilesystemBackend(root_dir=library / "references", virtual_mode=True),
-    }, artifacts_root=artifacts_root)
+    }
+    if wiki is not None:
+        routes["/wiki/"] = WikiBackend(wiki, wiki_raw_allowed or (lambda source_id: False))
+    return CompositeBackend(default=default if default is not None else StateBackend(), routes=routes,
+                            artifacts_root=artifacts_root)
 
 
-def skill_permissions():
-    return [FilesystemPermission(operations=["write"], paths=["/skills/**", "/references/**"], mode="deny")]
+def skill_permissions(backend=None):
+    """Writes are refused on the read-only routes. /wiki/ is named only where ``backend`` mounts it:
+    deepagents refuses a permission outside the routes of a backend that runs commands."""
+    paths = ["/skills/**", "/references/**"]
+    if "/wiki/" in getattr(backend, "routes", {}):
+        paths.append("/wiki/**")
+    return [FilesystemPermission(operations=["write"], paths=paths, mode="deny")]
