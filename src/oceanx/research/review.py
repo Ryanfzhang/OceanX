@@ -1,8 +1,8 @@
 """One project's learned library, as its tasks, the desktop and the CLI use it.
 
-Bundles the project's research memory, its lessons and its tools under
-``<project>/.oceanx/research/``. The meta-agent maintains both; the owner can look at every
-lesson and tool and mark it right or wrong.
+Bundles the project's research memory, its lessons, its tools and its figure checks under
+``<project>/.oceanx/research/``. The meta-agent maintains all three; the owner can look at every
+lesson, tool and check and mark it right or wrong.
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+from oceanx.research.checks import CheckBook
 from oceanx.research.lessons import READERS, LessonBook
 from oceanx.research.memory import ResearchMemory
 from oceanx.research.policy import active_policy
@@ -26,8 +27,9 @@ from oceanx.skill_regions import fill_regions
 REVIEWER = "desktop user"
 # Set for an experiment arm: its lessons and tools are a frozen snapshot that nothing may change.
 LIBRARY_FROZEN_ENV = "OCEANX_LIBRARY_FROZEN"
-# The two files that are a project's library, by their name in a frozen snapshot.
-LIBRARY_FILES = {"lessons.json": "lessons/lessons.json", "tools.json": "tools/tools.json"}
+# The files that are a project's library, by their name in a frozen snapshot.
+LIBRARY_FILES = {"lessons.json": "lessons/lessons.json", "tools.json": "tools/tools.json",
+                 "checks.json": "checks/checks.json"}
 
 
 def _sha256(path: Path) -> str | None:
@@ -40,6 +42,7 @@ class ProjectResearch:
         self.memory = ResearchMemory(self.root)
         self.lessons = LessonBook(self.memory)
         self.tools = ToolBook(self.memory)
+        self.checks = CheckBook(self.memory)
         self.referee = Referee(self.memory)
         self.reviews = Reviews(self.memory)
 
@@ -80,26 +83,42 @@ class ProjectResearch:
         return found
 
     def version(self) -> str | None:
-        """Names the lessons and tools a task runs with; None when the project has neither."""
-        parts = [part for part in (self.lessons.version(), self.tools.version()) if part]
+        """Names the lessons, tools and figure checks a task runs with; None when the project has none."""
+        parts = [part for part in (self.lessons.version(), self.tools.version(), self.checks.version()) if part]
         return "+".join(parts) or None
 
-    def update(self, stores: list[Path], *, llm: Callable[[str], str] | None = None,
-               reviewer: Callable[[str], str] | None = None, force: bool = False,
-               retention_days: int | None = None) -> dict:
-        """The periodic update. Without a model it only brings the records and the call counts
-        up to date; with one, the final answers of newly finished tasks are read first
-        (referee.py) and compared with a critic's outline where their question has one
-        (reviews.py); then the meta-agent reviews the lessons and learns tools. Each of the
-        two steps knows which tasks it has read, so one that failed is tried again."""
+    def tasks(self) -> list[dict]:
+        """Every task the project keeps a record of, with its folder: those with a research tree and
+        those the single agent answered."""
+        return [{"task_key": digest["task_key"], "root": Path(digest["source"]).parents[2],
+                 "finished": bool(digest.get("finished")), "started_at": digest.get("started_at"),
+                 "question": digest.get("question") or ""}
+                for digest in [*self.memory.load_digests(), *self.memory.load_request_digests()]
+                if digest.get("source")]
+
+    def update(self, stores: list[Path], *, records: list[Path] | None = None,
+               llm: Callable[[str], str] | None = None, reviewer: Callable[[str], str] | None = None,
+               force: bool = False, retention_days: int | None = None) -> dict:
+        """The periodic update. Without a model it only brings the records and the counts up to
+        date; with one, the final answers of newly finished tasks are read first (referee.py) and
+        compared with a critic's outline where their question has one (reviews.py); then the
+        meta-agent reviews the lessons, learns tools and learns figure checks from the notes on
+        delivered figures. Each step knows what it has read, so one that failed is tried again.
+        ``records`` are the records of tasks answered without a research tree (memory.TASK_RECORD);
+        only the figure checks learn from those."""
         options = {} if retention_days is None else {"retention_days": retention_days}
-        result = {"consolidation": self.memory.consolidate(stores, **options)}
+        result = {"consolidation": self.memory.consolidate(stores, **options),
+                  "requests": self.memory.record_requests(records or [])}
         digests = self.memory.load_digests()
         result["tool_usage"] = self.tools.record_usage(digests)
+        tasks = self.tasks()
+        result["check_usage"] = self.checks.record_usage(tasks)
         if llm is not None:
             result["referee"] = self.referee.read_new(stores, digests, llm, outlines=self.reviews.outlines())
             result["lessons"] = self.lessons.review(llm, force=force)
             result["tools"] = self.tools.learn(llm, stores, reviewer=reviewer, force=force)
+            result["checks"] = self.checks.learn(llm, tasks, self.reviews.figure_notes(), reviewer=reviewer,
+                                                 force=force)
         return result
 
     def mark(self, kind: str, item_id: str, verdict: str, *, reviewer: str = REVIEWER) -> None:
@@ -107,12 +126,15 @@ class ProjectResearch:
             self.lessons.mark(item_id, verdict, reviewer=reviewer)
         elif kind == "tool":
             self.tools.mark(item_id, verdict, reviewer=reviewer)
+        elif kind == "check":
+            self.checks.mark(item_id, verdict, reviewer=reviewer)
         else:
-            raise ValueError("kind must be lesson or tool.")
+            raise ValueError("kind must be lesson, tool or check.")
 
     def overview(self) -> dict:
         return {**self.lessons.overview(), "tools": self.tools.overview(),
-                "tool_changes": self.tools.changes(), "version": self.version()}
+                "tool_changes": self.tools.changes(), "checks": self.checks.overview(),
+                "check_changes": self.checks.changes(), "version": self.version()}
 
     # --- frozen snapshots, for experiment arms ---------------------------------------
     def library_hashes(self) -> dict[str, str | None]:
@@ -129,13 +151,15 @@ class ProjectResearch:
         for name, relative in LIBRARY_FILES.items():
             if (self.root / relative).is_file():
                 shutil.copyfile(self.root / relative, target / name)
-        for kind in ("lessons", "tools"):
+        for kind in ("lessons", "tools", "checks"):
             if (self.root / kind / "changes.jsonl").is_file():
                 shutil.copyfile(self.root / kind / "changes.jsonl", target / f"{kind}-changes.jsonl")
         record = {"version": self.version(), "sha256": self.library_hashes(),
                   "frozen_at": datetime.now(UTC).isoformat(),
                   "lessons": self.lessons.shown_ids(),
-                  "tools": [tool["name"] for tool in self.tools.mounted()]}
+                  "tools": [tool["name"] for tool in self.tools.mounted()],
+                  "checks": sorted(name for name, check in self.checks.checks().items()
+                                   if check.get("status") in ("trial", "listed"))}
         (target / "snapshot.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
         return record
 

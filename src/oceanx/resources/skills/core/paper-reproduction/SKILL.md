@@ -98,9 +98,9 @@ panels and arrangement, axes with any twin axes, variables, symbols, units, colo
 markers, fills, overlays, arrows, reference lines, legends and annotations, and how each field is drawn:
 colour bands at the original's levels with contourf where the original shows bands, its contour lines with
 their levels and labels, and continuous shading with pcolormesh only where the original shows shading.
-Simplify nothing and add nothing: draw every element the original has, the trend line of each period included; one the record is too short to support is
-drawn and marked not significant, never left out. Put no text panel, table or note in a figure that the
-original lacks: numbers belong in the answer. Text on the original that states a result, such as a
+Simplify nothing: draw every element the original has, the trend line of each period included; one the
+record is too short to support is drawn and marked not significant, never left out. Put no text panel,
+table or note in a figure that the original lacks: numbers belong in the answer. Text on the original that states a result, such as a
 rotation sense, a transport or a correlation, is written from your values, never copied. Smoothed curves and
 their fills cover your record as the original's cover its record; a fill about a mean is drawn around the
 quantity itself, and a series drawn minus its mean is labelled as an anomaly. With other data the axis

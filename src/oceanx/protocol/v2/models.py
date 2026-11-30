@@ -173,9 +173,9 @@ class ResearchLibraryUpdatePayload(StrictModel):
 
 
 class ResearchLibraryMarkPayload(StrictModel):
-    """The owner's view of one lesson or tool: right keeps it, wrong removes it."""
+    """The owner's view of one lesson, tool or figure check: right keeps it, wrong removes it."""
 
-    kind: Literal["lesson", "tool"]
+    kind: Literal["lesson", "tool", "check"]
     id: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
     verdict: Literal["right", "wrong"]
 

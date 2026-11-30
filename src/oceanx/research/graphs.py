@@ -907,6 +907,15 @@ async def build(config, role: str, *, run: AgentRun | None = None, middleware=No
         revisions=project.skills(research=research))
     # The skills this role is told to open, because they now hold something the project learned.
     learned = project.learned_in(role, research=research, capabilities=svc.skill_capabilities)
+    # The figure checks the project learned run after the packaged ones on each figure this agent's code
+    # saves (research/checks.py); the code execution service reads them from here.
+    from oceanx.figure_check import LEARNED_FILE
+    learned_checks = work_root / ".runtime" / "figure-check" / LEARNED_FILE
+    if checks_text := project.checks.module_text():
+        learned_checks.parent.mkdir(parents=True, exist_ok=True)
+        learned_checks.write_text(checks_text, encoding="utf-8")
+    else:
+        learned_checks.unlink(missing_ok=True)
     from oceanx.native_backend import task_backend
     # The single agent and its helpers get a long command back as a job; the team waits until it ends.
     filesystem, working_directory = task_backend(host(), config, run=run, library=library,

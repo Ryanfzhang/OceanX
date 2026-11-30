@@ -18,6 +18,11 @@ const libraryResult = {library: {
   {name: 'bad name'}],
   changes: [{at: '2026-10-02T01:00:00+00:00', lesson: 'L001', change: 'added', by: 'meta-agent', reason: 'seen in three tasks'}],
   tool_changes: [{at: '2026-10-02T02:00:00+00:00', tool: 'anomaly', change: 'marked wrong', by: 'desktop user'}, {at: 'x', change: 'no tool'}],
+  checks: [{name: 'no_axis_labels', status: 'trial', human: null, summary: 'Panels whose axes both lack a label.',
+    code: 'def no_axis_labels(figure): ...', test: 'def bad(): ...', stats: {tasks: 2, fired: 0, fixed: 0, trial_fired: 3, kept: 2, idle: 0},
+    evidence: {notes: ['The maps have no axis labels.'], figures: ['outputs/fig4.pdf'], by_person: true}},
+  {name: 'old_check', status: 'retired', human: 'wrong', reason: 'marked wrong by the owner', stats: {}}, {name: '../x'}],
+  check_changes: [{at: '2026-10-03T00:00:00+00:00', check: 'no_axis_labels', change: 'added', by: 'meta-agent'}],
   limits: {max_words: 40, max_condition_words: 25, min_support: 3},
   version: 'lessons@abc+tools@def', digests: 12, last_reviewed_at: '2026-10-02T01:00:00+00:00',
 }};
@@ -40,10 +45,15 @@ describe('research library', () => {
       ['weighted_mean', false, true, 12, 5, 9], ['anomaly', true, false, 0, 0, 0]]);
     expect(library.tools[1].code).toBe('def anomaly(): ...');
     expect(library.changes.map((change) => [change.kind, change.item, change.change])).toEqual([
-      ['tool', 'anomaly', 'marked wrong'], ['lesson', 'L001', 'added']]);
+      ['check', 'no_axis_labels', 'added'], ['tool', 'anomaly', 'marked wrong'], ['lesson', 'L001', 'added']]);
+    // A check on trial says what it would have found; a retired one says why it went.
+    expect(library.checks.map((check) => [check.name, check.status, check.tasks, check.trialFired, check.kept, check.byPerson])).toEqual([
+      ['no_axis_labels', 'trial', 2, 3, 2, true], ['old_check', 'retired', 0, 0, 0, false]]);
+    expect([library.checks[0].notes, library.checks[0].figures, library.checks[1].reason]).toEqual([
+      ['The maps have no axis labels.'], ['outputs/fig4.pdf'], 'marked wrong by the owner']);
     expect([library.version, library.digests, library.minSupport]).toEqual(['lessons@abc+tools@def', 12, 3]);
     expect(parseLibrary({})).toBeNull();
-    expect(parseLibrary({library: {}})).toMatchObject({skills: [], tools: [], changes: [], version: null, minSupport: 3});
+    expect(parseLibrary({library: {}})).toMatchObject({skills: [], tools: [], checks: [], changes: [], version: null, minSupport: 3});
   });
 
   it('summarises what an update did', () => {
@@ -52,7 +62,12 @@ describe('research library', () => {
       consolidation: {digested: 3}, tool_usage: {tasks_counted: 3, removed: ['small_sample']},
       lessons: {changes: [{lesson: 'L001', change: 'added'}], rejected: [{reason: 'too long'}], skills_reviewed: 6, questions: 4, new_tasks: 3},
       tools: {created: ['area_mean'], rejected: [{name: 'x', reason: 'test failed'}], candidates: 2, new_tasks: 3},
-    }})).toEqual({digested: 3, reviewed: true, questions: 4, tasksLeft: 0, lessonChanges: 1, toolsAdded: ['area_mean'], toolsRemoved: ['small_sample'], refused: 2});
+    }})).toEqual({digested: 3, reviewed: true, questions: 4, tasksLeft: 0, lessonChanges: 1, toolsAdded: ['area_mean'], toolsRemoved: ['small_sample'],
+      checksAdded: [], checksChanged: [], refused: 2});
+    // A note on a delivered figure is enough for the check step to run, and its results are reported.
+    expect(summarizeUpdate({update: {check_usage: {tasks_counted: 1, changed: ['bare_axes']},
+      checks: {created: ['no_axis_labels'], rejected: [{name: 'x', reason: 'fires on a correct figure'}], notes: 1, new_notes: 1}}}))
+      .toMatchObject({reviewed: true, checksAdded: ['no_axis_labels'], checksChanged: ['bare_axes'], refused: 1});
     // Nothing finished since the last update: the meta-agent was not asked. The backend still
     // reports both steps, each with the number of finished tasks that were new to it.
     const quiet = {changes: [], rejected: [], skills_reviewed: 0, questions: 2, new_tasks: 0, tasks_left: 0};
@@ -65,8 +80,9 @@ describe('research library', () => {
     expect(summarizeUpdate({update: {lessons: {...quiet, skills_reviewed: 6, new_tasks: 12, tasks_left: 2}}})).toMatchObject({reviewed: true, tasksLeft: 2});
   });
 
-  it('marks one lesson or tool right or wrong', () => {
+  it('marks one lesson, tool or check right or wrong', () => {
     expect(markPayload('lesson', 'L001', 'wrong')).toEqual({kind: 'lesson', id: 'L001', verdict: 'wrong'});
     expect(markPayload('tool', 'weighted_mean', 'right')).toEqual({kind: 'tool', id: 'weighted_mean', verdict: 'right'});
+    expect(markPayload('check', 'no_axis_labels', 'right')).toEqual({kind: 'check', id: 'no_axis_labels', verdict: 'right'});
   });
 });

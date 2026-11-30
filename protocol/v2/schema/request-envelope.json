@@ -1853,7 +1853,7 @@
     },
     "ResearchLibraryMarkPayload": {
       "additionalProperties": false,
-      "description": "The owner's view of one lesson or tool: right keeps it, wrong removes it.",
+      "description": "The owner's view of one lesson, tool or figure check: right keeps it, wrong removes it.",
       "properties": {
         "id": {
           "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",
@@ -1863,7 +1863,8 @@
         "kind": {
           "enum": [
             "lesson",
-            "tool"
+            "tool",
+            "check"
           ],
           "title": "Kind",
           "type": "string"

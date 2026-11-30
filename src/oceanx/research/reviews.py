@@ -33,6 +33,10 @@ instructed specially for the questions at hand teaches what those instructions h
 the system then learns says nothing about a critic it meets elsewhere (the Owner, 2026-10-11,
 after the first outlines of a benchmark round had been written to instructions made for it).
 
+A note on a delivered figure (aspect ``figures``) names the figure's file. The lesson review does
+not see such notes; the figure checks learn from them (checks.py), and a review says whether a
+person or a model wrote it, since a person's note is evidence enough on its own.
+
 Layout under ``<project>/.oceanx/research/reviews/``::
 
     <task_key>.json                 a reviewer's notes on one task's final answer
@@ -45,7 +49,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from oceanx.research.memory import ResearchMemory
-from oceanx.research.referee import Referee, check_notes, note_lines, question_key
+from oceanx.research.referee import FIGURES, Referee, check_notes, note_lines, question_key
 from oceanx.research.tree_store import atomic_write_text
 
 REVIEW_SCHEMA = "oceanx-answer-review/v1"
@@ -87,27 +91,44 @@ class Reviews:
         return found
 
     def all(self) -> dict[str, dict]:
-        """Every review the project holds, by task key."""
-        return self._kept(self.root, REVIEW_SCHEMA, "task_key")
+        """Every review the project holds on a final answer, by task key, without its notes on
+        figures; a review that holds only those is left out."""
+        found = {}
+        for key, review in self._kept(self.root, REVIEW_SCHEMA, "task_key").items():
+            notes = [note for note in review.get("notes") or [] if note.get("aspect") != FIGURES]
+            if notes:
+                found[key] = {**review, "notes": notes}
+        return found
+
+    def figure_notes(self) -> list[dict]:
+        """Every note on a delivered figure, with its task, its reviewer and whether a person or a
+        model wrote it."""
+        return [{"task_key": key, "reviewer": review.get("reviewer"), "by": review.get("by", "person"),
+                 "noted_at": review.get("noted_at"), **note}
+                for key, review in self._kept(self.root, REVIEW_SCHEMA, "task_key").items()
+                for note in review.get("notes") or [] if note.get("aspect") == FIGURES]
 
     def outlines(self) -> dict[str, dict]:
         """Every critic's outline the project holds, by question key."""
         return self._kept(self.root / "outlines", OUTLINE_SCHEMA, "question_key")
 
     def _finished(self, task_key: str) -> dict:
-        digest = next((d for d in self.memory.load_digests()
+        digest = next((d for d in [*self.memory.load_digests(), *self.memory.load_request_digests()]
                        if d.get("finished") and d["task_key"] == task_key), None)
         if digest is None:
             raise ValueError("No finished task has this key; run consolidate first.")
         return digest
 
-    def record(self, task_key: str, notes, *, reviewer: str) -> dict:
+    def record(self, task_key: str, notes, *, reviewer: str, by: str = "person") -> dict:
         """Keep a reviewer's notes on one finished task. A later review of the same task
-        replaces the earlier one, and the next lesson review reads it."""
+        replaces the earlier one, and the next lesson review reads it. ``by`` says whether a
+        person or a model wrote them."""
         self._finished(task_key)
         if not reviewer.strip():
             raise ValueError("A review names its reviewer.")
-        review = {"schema": REVIEW_SCHEMA, "task_key": task_key, "reviewer": reviewer.strip(),
+        if by not in ("person", "model"):
+            raise ValueError("A review is written by a person or a model.")
+        review = {"schema": REVIEW_SCHEMA, "task_key": task_key, "reviewer": reviewer.strip(), "by": by,
                   "noted_at": datetime.now(UTC).isoformat(), "notes": check_notes(notes)}
         atomic_write_text(self.root / f"{task_key}.json", json.dumps(review, ensure_ascii=False, indent=1))
         return review

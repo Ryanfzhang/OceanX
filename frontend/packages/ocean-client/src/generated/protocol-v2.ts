@@ -585,7 +585,7 @@ export interface ResearchLibraryGetRequest {
 }
 
 export interface ResearchLibraryMarkPayload {
-  "kind": "lesson" | "tool";
+  "kind": "lesson" | "tool" | "check";
   "id": string;
   "verdict": "right" | "wrong";
 }

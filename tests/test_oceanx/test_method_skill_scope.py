@@ -114,6 +114,13 @@ def test_a_paper_reproduction_points_to_where_its_methods_live():
     # to the paper agent; runs had dropped a twin axis and map arrows and added annual-mean markers).
     assert "as the original draws it, with the paper's data or other data" in reproduction
     assert "Simplify nothing: draw every element the original has" in reproduction
+    # Runs of 2026-11-05 drew layer streamfunctions as continuous shading where the original shows colour bands,
+    # and put text columns of numbers into figures, one over the colour bars: how a field is drawn is part of
+    # the drawing, and what the original lacks as text goes in the answer.
+    assert "colour bands at the original's levels with contourf where the original shows bands" in reproduction
+    assert "continuous shading with pcolormesh only where the original shows shading" in reproduction
+    assert "Put no text panel, table or note in a figure that the original lacks" in reproduction
+    assert "colour bands or shading, contour lines" in reproduction
     # A run of 2026-11-05 copied the original's "Cyclonic" onto its deep layer, whose own circulation was negative:
     # text that states a result is written from the run's values.
     assert "Text on the original that states a result" in reproduction

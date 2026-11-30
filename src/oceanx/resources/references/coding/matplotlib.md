@@ -41,5 +41,6 @@ coastlines drawn from Natural Earth at the scale of the region
 (`ax.add_feature(cfeature.LAND.with_scale('50m'), facecolor='0.9')`, `ax.coastlines('50m', linewidth=0.5)`,
 and `'10m'` for a strait or a stretch of coast), with labelled degree gridlines
 (`ax.gridlines(draw_labels=True, linewidth=0.3)`). Leave the data's invalid cells empty, so that the map,
-not a colour of the field, shows the land. cartopy fetches the Natural Earth files on first use and keeps
-them in the agent's folder; if that fails, outline the data's land mask as the coastline and say so.
+not a colour of the field, shows the land. The Natural Earth files at these scales are installed with
+OceanX, so cartopy finds them without a network; if one is missing, outline the data's land mask as the
+coastline and say so.

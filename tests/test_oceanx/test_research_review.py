@@ -208,7 +208,9 @@ def test_the_periodic_update_counts_calls_and_lets_the_meta_agent_revise_the_lib
     assert project.version() is None and project.skills(research=True)  # nothing learned yet
     # Without a model: records and call counts only.
     result = project.update(stores)
-    assert result["consolidation"]["digested"] == 4 and set(result) == {"consolidation", "tool_usage"}
+    assert result["consolidation"]["digested"] == 4 and set(result) == {
+        "consolidation", "requests", "tool_usage", "check_usage"}
+    assert result["check_usage"] == {"tasks_counted": 4, "changed": []}  # no check yet: nothing to count for
     assert result["tool_usage"] == {"tasks_counted": 4, "removed": []}
     used = next(tool for tool in project.overview()["tools"] if tool["name"] == "weighted_mean")
     assert used["stats"] == {"tasks": 4, "tasks_called": 4, "calls": 4, "idle": 0}
@@ -258,7 +260,7 @@ def test_the_periodic_update_counts_calls_and_lets_the_meta_agent_revise_the_lib
     project.mark("tool", "area_mean", "wrong")
     assert project.version() != version and project.lessons.active() == []
     assert "def area_mean(field, weights, *, dims)" not in project.tools.module_source()
-    with pytest.raises(ValueError, match="kind must be lesson or tool"):
+    with pytest.raises(ValueError, match="kind must be lesson, tool or check"):
         project.mark("policy", "v2-nested", "right")
 
 

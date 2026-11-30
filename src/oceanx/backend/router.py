@@ -1475,6 +1475,36 @@ class OceanRequestRouter:
                 stores.append(candidate)
         return stores
 
+    def _task_records(self, workspace_id: str) -> list[Path]:
+        """Keep a short record of each task answered without a research tree, as the single agent
+        answers (memory.TASK_RECORD): its first question, its last answer and whether it is done. The
+        figure checks learn from what such tasks drew."""
+        from oceanx.research.memory import TASK_RECORD, write_task_record
+        records = []
+        for task in self.store.list_research_tasks(
+                workspace_id=workspace_id, include_archived=True, limit=500):
+            try:
+                folder = self.task_workspace_projector.ensure_task_root(task.task_id) / "agents" / "coordinator"
+                if (folder / "research_tree.sqlite3").is_file():
+                    continue
+                transcript = self.store.task_snapshot(task_id=task.task_id, transcript_limit=500).transcript
+            except Exception:  # noqa: BLE001 - a broken task must not block upkeep
+                continue
+            asked = [item for item in transcript if item.role == "user" and item.text.strip()]
+            answers = [item for item in transcript
+                       if item.role == "assistant" and item.text.strip() and not item.interrupted]
+            if not asked:
+                continue
+            folder.mkdir(parents=True, exist_ok=True)
+            write_task_record(folder / TASK_RECORD, question=asked[0].text,
+                              answer=answers[-1].text if answers else "",
+                              finished=bool(answers) and task.active_request_id is None,
+                              started_at=asked[0].created_at,
+                              finished_at=answers[-1].created_at if answers else None,
+                              requests=len({item.request_id for item in asked}))
+            records.append(folder / TASK_RECORD)
+        return records
+
     def _update_library(self, workspace_id: str, *, review: bool, wait: bool = True) -> dict | None:
         """Bring records and call counts up to date; with ``review`` the meta-agent also
         reviews the lessons and learns tools. One update runs at a time: another waits for
@@ -1487,6 +1517,7 @@ class OceanRequestRouter:
                 return None  # it waited its turn until the backend began to close
             llm = default_llm() if review else None
             return self._project_research().update(self._research_tree_stores(workspace_id),
+                                                   records=self._task_records(workspace_id),
                                                    llm=llm, reviewer=llm)
         finally:
             self._library_lock.release()
@@ -1495,7 +1526,7 @@ class OceanRequestRouter:
         """The owner's mark. An update that is running has read the library and will write it
         back, so a mark made meanwhile would be lost: it is refused, to be made again."""
         if not self._library_lock.acquire(blocking=False):
-            raise ValueError("The lessons and tools are being updated; mark it again when the update is done.")
+            raise ValueError("The lessons, tools and checks are being updated; mark it again when the update is done.")
         try:
             project.mark(kind, item_id, verdict)
         finally:

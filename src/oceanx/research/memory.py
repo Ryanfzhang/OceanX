@@ -8,6 +8,8 @@ Layout under ``<project>/.oceanx/research/``::
     tools/                     learned helper functions and call counts (toolbook.py)
     referee/                   independent readings of final answers (referee.py)
     reviews/                   a critic's outlines for questions, a reviewer's notes on answers (reviews.py)
+    requests/<task_key>.json   one small digest per task the single agent answered (no research tree)
+    checks/                    learned figure checks and their use (checks.py)
     state.json                 last consolidation time and counters
 
 Raw per-task stores keep full events and attempts for as long as they are useful;
@@ -33,6 +35,12 @@ DIGEST_SCHEMA = "oceanx-research-digest/v2"
 # v1 digests lack the decision history. They stay readable and are rebuilt while their raw
 # store exists.
 READABLE_DIGESTS = {"oceanx-research-digest/v1", DIGEST_SCHEMA}
+# A task answered without a research tree, as the single agent answers, keeps a short record that the
+# backend writes after each of its requests (router.py): the figure checks learn from such tasks too.
+TASK_RECORD = "task_record.json"
+TASK_RECORD_SCHEMA = "oceanx-task-record/v1"
+REQUEST_DIGEST_SCHEMA = "oceanx-request-digest/v1"
+MAX_RECORDED_ANSWER = 64_000
 DEFAULT_RETENTION_DAYS = 30
 DEFAULT_INTERVAL_DAYS = 7
 MAX_TEXT = 240
@@ -184,6 +192,48 @@ def run_measures(digest: dict) -> dict:
     }
 
 
+def write_task_record(path: Path, *, question: str, answer: str, finished: bool, started_at: str | None,
+                      finished_at: str | None, requests: int) -> bool:
+    """Keep the record of a task answered without a research tree; True when it changed."""
+    record = {"schema": TASK_RECORD_SCHEMA, "question": str(question or ""),
+              "answer": str(answer or "")[:MAX_RECORDED_ANSWER], "finished": bool(finished),
+              "started_at": started_at, "finished_at": finished_at, "requests": int(requests)}
+    text = json.dumps(record, ensure_ascii=False, indent=1)
+    try:
+        if Path(path).read_text(encoding="utf-8") == text:
+            return False
+    except OSError:
+        pass
+    atomic_write_text(Path(path), text)
+    return True
+
+
+def build_request_digest(record_path: Path) -> dict | None:
+    """One task answered without a research tree, as the learning step keeps it."""
+    try:
+        record = json.loads(Path(record_path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if record.get("schema") != TASK_RECORD_SCHEMA:
+        return None
+    return {"schema": REQUEST_DIGEST_SCHEMA, "task_key": task_key(record_path),
+            "source": str(Path(record_path).resolve()), "digested_at": datetime.now(UTC).isoformat(),
+            "question": _clip(record.get("question")), "finished": bool(record.get("finished")),
+            "started_at": record.get("started_at"), "finished_at": record.get("finished_at"),
+            "requests": int(record.get("requests") or 0)}
+
+
+def find_task_records(roots) -> list[Path]:
+    """Records of tasks answered without a research tree, under project directories."""
+    found: list[Path] = []
+    for root in (Path(r).expanduser() for r in roots):
+        if root.is_file() and root.name == TASK_RECORD:
+            found.append(root)
+        elif root.is_dir():
+            found.extend(sorted(root.rglob(TASK_RECORD)))
+    return list(dict.fromkeys(found))
+
+
 def find_stores(roots) -> list[Path]:
     """Task stores under run or project directories."""
     found: list[Path] = []
@@ -229,6 +279,37 @@ class ResearchMemory:
             atomic_write_text(self.digests / f"{digest['task_key']}.json",
                           json.dumps(digest, ensure_ascii=False, indent=1))
         return digest
+
+    @property
+    def requests(self) -> Path:
+        return self.root / "requests"
+
+    def load_request_digests(self) -> list[dict]:
+        """The digests of tasks answered without a research tree. The lesson review never reads them."""
+        out = []
+        for path in sorted(self.requests.glob("*.json")) if self.requests.is_dir() else []:
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if data.get("schema") == REQUEST_DIGEST_SCHEMA:
+                out.append(data)
+        return out
+
+    def record_requests(self, record_paths: list[Path]) -> dict:
+        """Digest the records of tasks answered without a research tree that are new or changed."""
+        digested = 0
+        for path in map(Path, record_paths):
+            if not path.is_file():
+                continue
+            target = self.requests / f"{task_key(path)}.json"
+            if target.is_file() and target.stat().st_mtime >= path.stat().st_mtime:
+                continue
+            digest = build_request_digest(path)
+            if digest is not None:
+                atomic_write_text(target, json.dumps(digest, ensure_ascii=False, indent=1))
+                digested += 1
+        return {"digested": digested}
 
     def load_digests(self) -> list[dict]:
         if not self.digests.is_dir():
@@ -288,5 +369,6 @@ class ResearchMemory:
                 "digests": state["digests"], "consolidated_at": state["last_consolidated_at"]}
 
 
-__all__ = ["DIGEST_SCHEMA", "ResearchMemory", "build_digest", "find_stores", "run_measures",
-           "task_key"]
+__all__ = ["DIGEST_SCHEMA", "REQUEST_DIGEST_SCHEMA", "TASK_RECORD", "ResearchMemory", "build_digest",
+           "build_request_digest", "find_stores", "find_task_records", "run_measures", "task_key",
+           "write_task_record"]

@@ -121,33 +121,44 @@ def consolidate(
     force: bool = typer.Option(False, "--force", help="Review even if no task finished since the last one."),
     model_role: str = typer.Option("meta", "--model-role"),
 ) -> None:
-    """Digest research trees, archive raw records past retention and count tool calls; with
-    --review the final answers of newly finished tasks are read and the meta-agent updates
-    the project's lessons and tools (model calls)."""
-    from oceanx.research.memory import find_stores
+    """Digest research trees and the records of tasks the single agent answered, archive raw
+    records past retention and count tool calls and figure checks; with --review the final answers
+    of newly finished tasks are read and the meta-agent updates the project's lessons, tools and
+    figure checks (model calls)."""
+    from oceanx.research.memory import find_stores, find_task_records
     llm = None
     if review:
         from oceanx.research.llm import default_llm
         llm = default_llm(model_role)
-    _echo(_project(project).update(find_stores([project.expanduser()]), llm=llm, reviewer=llm,
-                                   force=force, retention_days=retention_days))
+    _echo(_project(project).update(find_stores([project.expanduser()]),
+                                   records=find_task_records([project.expanduser()]), llm=llm,
+                                   reviewer=llm, force=force, retention_days=retention_days))
 
 
 @research_app.command("library")
 def library(project: Path = typer.Option(..., "--project")) -> None:
-    """Show the project's lessons and tools, with their evidence and call counts."""
+    """Show the project's lessons, tools and figure checks, with their evidence and counts."""
     _echo(_project(project).overview())
+
+
+@research_app.command("tasks")
+def tasks(project: Path = typer.Option(..., "--project")) -> None:
+    """List the project's finished tasks, newest first, with the key `review` takes (run
+    `consolidate` first to include the latest)."""
+    finished = [task for task in _project(project).tasks() if task["finished"]]
+    for task in sorted(finished, key=lambda t: t["started_at"] or "", reverse=True):
+        typer.echo(f"{task['task_key']}  {task['started_at'] or '?'}  {' '.join(task['question'].split())[:100]}")
 
 
 @research_app.command("mark")
 def mark(
     project: Path = typer.Option(..., "--project"),
-    kind: str = typer.Option(..., "--kind", help="lesson | tool"),
-    item: str = typer.Option(..., "--id", help="A lesson id such as L003, or a tool name."),
+    kind: str = typer.Option(..., "--kind", help="lesson | tool | check"),
+    item: str = typer.Option(..., "--id", help="A lesson id such as L003, or a tool or check name."),
     right: bool = typer.Option(..., "--right/--wrong"),
     reviewer: str = typer.Option(..., "--reviewer"),
 ) -> None:
-    """The owner's view of one lesson or tool: right keeps it, wrong removes it."""
+    """The owner's view of one lesson, tool or figure check: right keeps it, wrong removes it."""
     try:
         _project(project).mark(kind, item, "right" if right else "wrong", reviewer=reviewer)
     except ValueError as exc:
@@ -160,14 +171,18 @@ def review_answer(
     project: Path = typer.Option(..., "--project"),
     task: str = typer.Option(..., "--task", help="The task's key: the name of its digest file."),
     notes: Path = typer.Option(..., "--notes", exists=True, dir_okay=False,
-                               help='JSON: {"notes": [{"aspect": "depth", "text": "...", "general": true}]}'),
+                               help='JSON: {"notes": [{"aspect": "depth", "text": "...", "general": true}]}; '
+                                    'a note on a delivered figure has the aspect "figures" and names it: '
+                                    '"figure": "outputs/fig4.pdf"'),
     reviewer: str = typer.Option(..., "--reviewer"),
+    by_model: bool = typer.Option(False, "--by-model", help="The notes were written by a model, not a person."),
 ) -> None:
-    """Record a reviewer's notes on one finished task's final answer: what it lacks, gets wrong
-    or overstates. The next `consolidate --review` learns from them."""
+    """Record a reviewer's notes on one finished task: what its final answer lacks, gets wrong or
+    overstates, and what reads wrongly in a figure it delivered. The next `consolidate --review`
+    learns lessons from the first and figure checks from the second."""
     try:
         kept = _project(project).reviews.record(task, json.loads(notes.read_text(encoding="utf-8")),
-                                                reviewer=reviewer)
+                                                reviewer=reviewer, by="model" if by_model else "person")
     except ValueError as exc:  # also a notes file that is not JSON
         raise typer.BadParameter(str(exc)) from exc
     typer.echo(f"kept {len(kept['notes'])} notes on {task}")

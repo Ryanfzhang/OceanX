@@ -10,6 +10,11 @@ agent's runtime folder and puts that folder on PYTHONPATH), so it imports nothin
 matplotlib only when the agent's code does. After each ``savefig`` to a file it writes what it found, as
 one JSON line, to the file OCEAN_FIGURE_CHECK_LOG names; the run reports the last check of each delivered
 figure among its figure notes. A check that fails never stops the code that saved the figure.
+
+A project also learns checks (research/checks.py). They come after this file in the same
+sitecustomize, from LEARNED_FILE beside it, and fill LEARNED_CHECKS; each line of the log then
+names the learned checks that ran and what each found, and only the notes of checks past their
+trial reach the agent.
 """
 from __future__ import annotations
 
@@ -19,6 +24,9 @@ import re
 import sys
 
 LOG_ENV = "OCEAN_FIGURE_CHECK_LOG"
+LEARNED_FILE = "learned_checks.py"  # the project's learned checks, written beside the sitecustomize
+LEARNED_CHECKS: tuple = ()  # (name, check, shown) for each, set by the learned checks that follow
+MAX_LEARNED_NOTES = 5  # notes kept of one learned check on one figure
 SMALLEST_TEXT = 6.5  # points; the publication style's smallest text is 8 (figure_style.py)
 _LETTER = re.compile(r"^\(?([a-z])\)?$", re.IGNORECASE)
 
@@ -172,6 +180,20 @@ def _small_text(figure) -> str | None:
     return f"text too small to read: {', '.join(small[:3])}{more}; use at least {SMALLEST_TEXT:g} pt"
 
 
+def _learned(figure) -> tuple[list[str], list[dict]]:
+    """The learned checks that ran on ``figure`` and the notes each made, whether it is past its trial."""
+    ran, found = [], []
+    for name, check, shown in LEARNED_CHECKS:
+        try:
+            notes = [note for note in check(figure) if isinstance(note, str) and note.strip()]
+        except Exception:  # noqa: BLE001, S112 - a learned check that fails says nothing about the figure
+            continue
+        ran.append(name)
+        found += [{"check": name, "problem": note.strip(), "shown": bool(shown)}
+                  for note in notes[:MAX_LEARNED_NOTES]]
+    return ran, found
+
+
 def install() -> None:
     """Check each figure the code saves to a file, after saving it."""
     from functools import wraps
@@ -192,8 +214,13 @@ def install() -> None:
                 path = os.path.abspath(os.fspath(fname))
                 if not os.path.splitext(path)[1]:  # matplotlib adds the format's suffix
                     path += "." + str(kwargs.get("format") or rcParams["savefig.format"])
+                ran, learned = _learned(self)
+                record = {"path": path, "problems": [*problems(self),
+                                                     *(note["problem"] for note in learned if note["shown"])]}
+                if ran:
+                    record.update(ran=ran, learned=learned)
                 with open(log, "a", encoding="utf-8") as stream:
-                    stream.write(json.dumps({"path": path, "problems": problems(self)}) + "\n")
+                    stream.write(json.dumps(record) + "\n")
             except Exception:  # noqa: BLE001, S110 - the figure is saved; a failed check must not undo that
                 pass
         return result
@@ -239,7 +266,7 @@ def install_when_imported() -> None:
         sys.meta_path.insert(0, _WhenImported())
 
 
-def sitecustomize() -> str:
-    """This file as the sitecustomize of an agent's Python."""
+def sitecustomize(learned: str = "") -> str:
+    """This file as the sitecustomize of an agent's Python, followed by the project's ``learned`` checks."""
     with open(__file__, encoding="utf-8") as stream:
-        return stream.read() + "\n\ninstall_when_imported()\n"
+        return stream.read() + (f"\n\n{learned.strip()}\n" if learned.strip() else "") + "\n\ninstall_when_imported()\n"

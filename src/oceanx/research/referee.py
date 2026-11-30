@@ -67,6 +67,10 @@ MAX_NOTES = 16  # notes in one review
 MAX_NOTE_CHARS = 400
 OWN_NOTES = 10  # notes the system's own reviewer may give on one answer
 MAX_POINTS = 12  # points of a critic's outline that one answer is judged on
+# A note on how a delivered figure reads, naming the figure: checks.py learns from these, the
+# lesson review does not see them, and no prompt of the referee asks for them.
+FIGURES = "figures"
+MAX_FIGURE_CHARS = 200
 # What a careful reader asks of a research answer. Each can be judged from the question and the
 # answer alone: no data, no code and no reference result.
 ASPECTS = {
@@ -291,14 +295,21 @@ def check_notes(raw) -> list[dict]:
     for number, entry in enumerate(raw, 1):
         entry = entry if isinstance(entry, dict) else {}
         text = " ".join(str(entry.get("text") or "").split())
-        if entry.get("aspect") not in ASPECTS:
-            raise ValueError(f"Note {number} needs an aspect: one of {', '.join(ASPECTS)}.")
+        if entry.get("aspect") not in (*ASPECTS, FIGURES):
+            raise ValueError(f"Note {number} needs an aspect: one of {', '.join((*ASPECTS, FIGURES))}.")
         if not text or len(text) > MAX_NOTE_CHARS:
             raise ValueError(f"Note {number} needs a text of 1-{MAX_NOTE_CHARS} characters.")
         general = entry.get("general")
         if general is not True and general is not False:
             raise ValueError(f"Note {number} must say whether it is general: true or false.")
-        notes.append({"aspect": entry["aspect"], "text": text, "general": general})
+        note = {"aspect": entry["aspect"], "text": text, "general": general}
+        figure = " ".join(str(entry.get("figure") or "").split())
+        if entry["aspect"] == FIGURES:
+            if not figure or len(figure) > MAX_FIGURE_CHARS:
+                raise ValueError(f"Note {number} on a figure names the figure's file in 1-{MAX_FIGURE_CHARS} "
+                                 "characters, such as outputs/fig4.pdf.")
+            note["figure"] = figure
+        notes.append(note)
     return notes
 
 
@@ -537,6 +548,6 @@ class Referee:
         return result
 
 
-__all__ = ["ASPECTS", "MAX_NOTES", "MAX_NOTE_CHARS", "READING_SCHEMA", "Referee", "asked_items",
+__all__ = ["ASPECTS", "FIGURES", "MAX_NOTES", "MAX_NOTE_CHARS", "READING_SCHEMA", "Referee", "asked_items",
            "check_notes", "not_done", "note_lines", "outline_lines", "question_key", "read_against",
            "read_answer", "read_expected", "reading_lines"]

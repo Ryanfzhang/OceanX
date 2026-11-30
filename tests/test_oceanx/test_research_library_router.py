@@ -77,6 +77,7 @@ async def test_library_requests_show_update_and_mark(tmp_path: Path, monkeypatch
         assert all(skill["lessons"] == [] and skill["limit"] >= 3 for skill in library["skills"])
         assert len(library["tools"]) == 8 and all(tool["shown"] for tool in library["tools"])
         assert library["version"] is None and library["changes"] == [] and library["tool_changes"] == []
+        assert library["checks"] == [] and library["check_changes"] == []
 
         # Marking a tool wrong takes it off the list its skill shows; the reply is the new library.
         await send("req_mark", "mark", {"kind": "tool", "id": "small_sample", "verdict": "wrong"})
@@ -89,6 +90,8 @@ async def test_library_requests_show_update_and_mark(tmp_path: Path, monkeypatch
         await send("req_unknown", "mark", {"kind": "lesson", "id": "L404", "verdict": "right"})
         failed = recorder.failure("req_unknown")
         assert (failed.error.code, failed.error.message) == ("invalid_request", "Unknown lesson.")
+        await send("req_check", "mark", {"kind": "check", "id": "no_labels", "verdict": "right"})
+        assert recorder.failure("req_check").error.message == "Unknown check."
 
         # "Update now" without a review needs no model: records and call counts only.
         await send("req_update", "update", {"review": False})
@@ -105,7 +108,8 @@ async def test_library_requests_show_update_and_mark(tmp_path: Path, monkeypatch
         # Regular upkeep keeps the counts current even when the meta-agent has no model.
         monkeypatch.setattr("oceanx.research.llm.default_llm", lambda *a, **k: (_ for _ in ()).throw(
             RuntimeError("no meta model configured")))
-        assert set(host.router._maintain_library("ws_library")) == {"consolidation", "tool_usage"}
+        assert set(host.router._maintain_library("ws_library")) == {
+            "consolidation", "requests", "tool_usage", "check_usage"}
     finally:
         await host.close()
 

@@ -1,8 +1,8 @@
 import type {EventPayload} from './types.js';
 
-/** The owner's view of one lesson or tool. */
+/** The owner's view of one lesson, tool or figure check. */
 export type Mark = 'right' | 'wrong';
-export type LibraryKind = 'lesson' | 'tool';
+export type LibraryKind = 'lesson' | 'tool' | 'check';
 export type EvidenceTask = {task_key: string; question: string};
 export type Lesson = {
   id: string;
@@ -37,12 +37,34 @@ export type Tool = {
   code: string;
   test: string;
 };
+/** A figure check learned from notes on delivered figures. It reads each figure the agents' code saves. */
+export type Check = {
+  name: string;
+  /** On trial its notes are logged, not shown to agents; listed, they are shown; retired, it no longer runs. */
+  status: 'trial' | 'listed' | 'retired';
+  summary: string;
+  human: Mark | null;
+  reason: string;
+  /** Finished tasks it ran in; delivered figures it named a fault in, and those whose fault was gone at the last save. */
+  tasks: number;
+  fired: number;
+  fixed: number;
+  /** While on trial: figures it would have named a fault in, and those that still had it when delivered. */
+  trialFired: number;
+  kept: number;
+  notes: string[];
+  figures: string[];
+  byPerson: boolean;
+  code: string;
+  test: string;
+};
 export type LibraryChange = {at: string; kind: LibraryKind; item: string; change: string; by: string; reason: string};
 export type Library = {
   skills: LessonSkill[];
   retired: Lesson[];
   tools: Tool[];
-  /** Newest first, lessons and tools together. */
+  checks: Check[];
+  /** Newest first, lessons, tools and checks together. */
   changes: LibraryChange[];
   minSupport: number;
   version: string | null;
@@ -56,6 +78,7 @@ const record = (value: unknown): Record<string, unknown> => (value && typeof val
 const records = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value : [])
   .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object');
 const mark = (value: unknown): Mark | null => (value === 'right' || value === 'wrong' ? value : null);
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value : []).filter((item): item is string => typeof item === 'string');
 // The backend refuses any other id, so a row that could not be marked is not shown.
 const ID = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
@@ -117,7 +140,28 @@ export function parseLibrary(result: EventPayload): Library | null {
       code: str(item.code),
       test: str(item.test),
     })),
-    changes: [...changes(data.changes, 'lesson'), ...changes(data.tool_changes, 'tool')]
+    checks: records(data.checks).filter((item) => ID.test(str(item.name))).map((item) => {
+      const stats = record(item.stats);
+      const evidence = record(item.evidence);
+      return {
+        name: str(item.name),
+        status: item.status === 'listed' || item.status === 'retired' ? item.status : 'trial',
+        summary: str(item.summary),
+        human: mark(item.human),
+        reason: str(item.reason),
+        tasks: count(stats.tasks),
+        fired: count(stats.fired),
+        fixed: count(stats.fixed),
+        trialFired: count(stats.trial_fired),
+        kept: count(stats.kept),
+        notes: strings(evidence.notes),
+        figures: strings(evidence.figures),
+        byPerson: evidence.by_person === true,
+        code: str(item.code),
+        test: str(item.test),
+      };
+    }),
+    changes: [...changes(data.changes, 'lesson'), ...changes(data.tool_changes, 'tool'), ...changes(data.check_changes, 'check')]
       .sort((a, b) => b.at.localeCompare(a.at)),
     minSupport: count(record(data.limits).min_support) || 3,
     version: str(data.version) || null,
@@ -137,6 +181,9 @@ export type UpdateSummary = {
   lessonChanges: number;
   toolsAdded: string[];
   toolsRemoved: string[];
+  /** Checks put on trial, and checks whose trial ended or that were retired. */
+  checksAdded: string[];
+  checksChanged: string[];
   refused: number;
 };
 
@@ -146,17 +193,20 @@ export function summarizeUpdate(result: EventPayload): UpdateSummary | null {
   const update = result.update as Record<string, unknown>;
   const lessons = record(update.lessons);
   const tools = record(update.tools);
-  const names = (value: unknown): string[] => (Array.isArray(value) ? value : []).filter((item): item is string => typeof item === 'string');
+  const checks = record(update.checks);
+  const names = strings;
   return {
     digested: count(record(update.consolidation).digested),
-    // Each of the two steps says how many finished tasks were new to it.
-    reviewed: count(lessons.new_tasks) > 0 || count(tools.new_tasks) > 0,
+    // The lesson and tool steps say how many finished tasks were new to them; the check step, how many notes.
+    reviewed: count(lessons.new_tasks) > 0 || count(tools.new_tasks) > 0 || count(checks.new_notes) > 0,
     questions: typeof lessons.questions === 'number' ? lessons.questions : null,
     tasksLeft: count(lessons.tasks_left),
     lessonChanges: records(lessons.changes).length,
     toolsAdded: names(tools.created),
     toolsRemoved: names(record(update.tool_usage).removed),
-    refused: records(lessons.rejected).length + records(tools.rejected).length,
+    checksAdded: names(checks.created),
+    checksChanged: names(record(update.check_usage).changed),
+    refused: records(lessons.rejected).length + records(tools.rejected).length + records(checks.rejected).length,
   };
 }
 

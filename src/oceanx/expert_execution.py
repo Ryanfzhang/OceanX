@@ -25,6 +25,7 @@ from oceanx.execution_manifest import (
     execution_result_fingerprint,
     write_execution_result_manifest,
 )
+from oceanx.figure_check import LEARNED_FILE as FIGURE_CHECK_LEARNED_FILE
 from oceanx.figure_check import LOG_ENV as FIGURE_CHECK_LOG_ENV
 from oceanx.figure_check import sitecustomize as figure_check_source
 from oceanx.figure_delivery import (
@@ -1134,9 +1135,14 @@ class ExpertCodeExecutionService:
         if not matplotlib_rc.is_file() or matplotlib_rc.read_text(encoding="utf-8") != settings:
             matplotlib_rc.parent.mkdir(parents=True, exist_ok=True)
             matplotlib_rc.write_text(settings, encoding="utf-8")
-        # The code's Python loads the figure check as its sitecustomize and checks each figure it saves.
+        # The code's Python loads the figure check as its sitecustomize and checks each figure it saves,
+        # with the checks the project learned (written beside it when the agent was built, checks.py).
         check_root = runtime_root / "figure-check"
-        hook, source = check_root / "sitecustomize.py", figure_check_source()
+        try:
+            learned_checks = (check_root / FIGURE_CHECK_LEARNED_FILE).read_text(encoding="utf-8")
+        except OSError:
+            learned_checks = ""
+        hook, source = check_root / "sitecustomize.py", figure_check_source(learned_checks)
         if not hook.is_file() or hook.read_text(encoding="utf-8") != source:
             check_root.mkdir(parents=True, exist_ok=True)
             hook.write_text(source, encoding="utf-8")
