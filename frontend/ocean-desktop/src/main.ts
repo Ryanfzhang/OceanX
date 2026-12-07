@@ -1,5 +1,6 @@
 import {app, BrowserWindow, dialog, ipcMain, powerMonitor, protocol, session, shell, type IpcMainInvokeEvent, type Session} from 'electron';
-import {spawn, type ChildProcessWithoutNullStreams} from 'node:child_process';
+import {execFile, spawn, type ChildProcessWithoutNullStreams} from 'node:child_process';
+import {promisify} from 'node:util';
 import {createHash, randomUUID} from 'node:crypto';
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {createInterface} from 'node:readline';
@@ -92,6 +93,21 @@ function readDesktopProjects(): DesktopProjectEntry[] {
   } catch {
     return [];
   }
+}
+
+async function readDesktopLibrary(projectPath: unknown): Promise<Record<string, unknown>> {
+  const args = app.isPackaged ? ['desktop-library'] : ['-m', 'oceanx', 'desktop-library'];
+  if (projectPath !== null) {
+    const known = readDesktopProjects().find((entry) => entry.path === projectPath);
+    if (!known || !existsSync(join(known.path, '.oceanx'))) {
+      throw new Error('This project is no longer available.');
+    }
+    args.push('--project', known.path);
+  }
+  const {stdout} = await promisify(execFile)(defaultPythonExecutable(), args, {
+    cwd: app.getPath('home'), windowsHide: true, timeout: 30000, maxBuffer: 16 * 1024 * 1024,
+  });
+  return JSON.parse(stdout);
 }
 
 function rememberDesktopProject(projectPath: string): DesktopProjectEntry[] {
@@ -1161,6 +1177,10 @@ app.whenReady().then(() => {
   ipcMain.handle('ocean:list-projects', (event) => {
     assertMainRenderer(event);
     return readDesktopProjects();
+  });
+  ipcMain.handle('ocean:read-library', (event, projectPath: unknown) => {
+    assertMainRenderer(event);
+    return readDesktopLibrary(projectPath);
   });
   ipcMain.handle('ocean:forget-project', (event, projectPath: unknown) => {
     assertMainRenderer(event);

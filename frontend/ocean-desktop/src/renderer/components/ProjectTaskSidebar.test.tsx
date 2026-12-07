@@ -2,6 +2,17 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {expect, it} from 'vitest';
 import {ProjectTaskSidebar} from './ProjectTaskSidebar.js';
 
+it('keeps Review available on the welcome screen without a project', () => {
+  const markup = renderToStaticMarkup(<ProjectTaskSidebar
+    projects={[]} activeProjectPath={null} activeTaskId={null} onNewTask={() => {}}
+    onChooseProject={() => {}} onOpenProject={() => {}} onRemoveProject={() => {}}
+    onOpenTask={() => {}} onDeleteTask={() => {}} onOpenSettings={() => {}} onOpenLibrary={() => {}}
+  />);
+  const footer = markup.slice(markup.indexOf('<footer>'), markup.indexOf('</footer>'));
+  expect(footer).toContain('Review');
+  expect(footer).not.toContain('disabled');
+});
+
 it('keeps stopped tasks in history without a running indicator, even with an old working workflow', () => {
   const markup = renderToStaticMarkup(<ProjectTaskSidebar
     projects={[{path: '/project', name: 'Project', lastOpenedAt: 0, tasks: [

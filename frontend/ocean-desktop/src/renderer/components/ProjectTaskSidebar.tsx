@@ -137,6 +137,11 @@ export function ProjectTaskSidebar({
         </div>
       </section>) : <div className="project-list-empty"><Folder size={20} /><p>{text('Add a local project to keep its research tasks here.', '添加一个本地项目后，研究任务会显示在这里。')}</p></div>}
     </nav>
-    <footer><button type="button" onClick={onOpenSettings}><Settings size={16} />{text('Settings', '设置')}</button>{onOpenLibrary ? <button type="button" onClick={onOpenLibrary} disabled={!activeProjectPath} title={text('See the lessons and tools this project has learned, and mark them right or wrong', '查看本项目学到的经验和工具，并标记对或错')}><BookOpenCheck size={16} />{text('Review', '审核')}</button> : null}</footer>
+    <footer>
+      <button type="button" onClick={onOpenSettings}><Settings size={16} />{text('Settings', '设置')}</button>
+      {onOpenLibrary && <button type="button" onClick={onOpenLibrary} title={text('Review lessons, tools and figure checks', '审核经验、工具和图表检查器')}>
+        <BookOpenCheck size={16} />{text('Review', '审核')}
+      </button>}
+    </footer>
   </aside>;
 }

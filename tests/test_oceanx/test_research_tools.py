@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 import textwrap
+from types import ModuleType
 
 import pytest
 
@@ -65,6 +66,27 @@ def everyday_threshold(monkeypatch):
 @pytest.fixture
 def book(tmp_path):
     return ToolBook(ResearchMemory(tmp_path / ".oceanx" / "research"))
+
+
+def test_review_shows_current_packaged_code_and_executable_examples(book, monkeypatch):
+    import numpy as np
+    import xarray as xr
+
+    monkeypatch.setattr(book.memory, "load_digests", lambda: [
+        {"task_key": "k1", "question": "What changed?", "finished": True, "tool_calls": {"check_dims": 2}},
+        {"task_key": "k2", "finished": False, "tool_calls": {"check_dims": 1}},
+    ])
+    module = ModuleType(toolbook.MODULE)
+    exec(toolbook.packaged_source(), module.__dict__)
+    tools = book.overview()
+    assert [t["name"] for t in tools] == PACKAGED
+    for tool in tools:
+        assert tool["code"].startswith("def " + tool["name"] + "(")
+        assert tool["code"] in toolbook.packaged_source()
+        assert "ao." + tool["name"] in tool["example"]
+        exec(tool["example"], {"np": np, "xr": xr, "ao": module})
+    assert tools[0]["usage_tasks"] == [{"task_key": "k1", "question": "What changed?", "calls": 2}]
+    assert all("code" not in t for t in book.tools())
 
 
 def test_a_region_is_the_only_part_of_a_skill_that_changes():

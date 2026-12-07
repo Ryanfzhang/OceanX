@@ -203,6 +203,25 @@ def backend(
     )
 
 
+@app.command("desktop-library", hidden=True)
+def desktop_library(project: Path | None = typer.Option(None, "--project")) -> None:
+    """Read a library without starting a workspace or creating a project database."""
+    from tempfile import TemporaryDirectory
+
+    from oceanx.research.review import ProjectResearch
+
+    if project is None:
+        # Empty state provides the exact installed skills and Python helpers.
+        with TemporaryDirectory() as empty:
+            library = ProjectResearch(OceanPaths.for_state_root(Path(empty))).overview()
+    else:
+        paths = OceanPaths.for_project(project)
+        if not paths.root.is_dir():
+            raise typer.BadParameter("This project's local library is unavailable.")
+        library = ProjectResearch(paths).overview()
+    typer.echo(json.dumps({"library": library}, ensure_ascii=True, separators=(",", ":")))
+
+
 @app.command("desktop-provider-status", hidden=True)
 def desktop_provider_status() -> None:
     """Print the active model profile without emitting credential material."""

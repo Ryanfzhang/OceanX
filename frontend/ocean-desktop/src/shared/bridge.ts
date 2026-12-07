@@ -90,6 +90,8 @@ export type OceanDesktopBridge = {
   zoom?: DesktopZoom;
   chooseWorkspace(): Promise<string | null>;
   listProjects(): Promise<DesktopProjectEntry[]>;
+  /** Desktop only. Null reads the packaged tools with no project history. */
+  readLibrary?(projectPath: string | null): Promise<Record<string, unknown>>;
   forgetProject(projectPath: string): Promise<DesktopProjectEntry[]>;
   chooseWorkspaceSource(allowImages: boolean, kind?: WorkspaceSourceKind): Promise<WorkspaceSourceSelection | null>;
   stageImageAttachment(attachment: StagedImageAttachment): Promise<WorkspaceSourceSelection>;

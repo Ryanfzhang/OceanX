@@ -33,7 +33,11 @@ export type Tool = {
   tasks: number;
   tasksCalled: number;
   calls: number;
-  /** Only for a learned tool. */
+  status: string;
+  example: string;
+  replaces: string[];
+  sourceTasks: EvidenceTask[];
+  usageTasks: (EvidenceTask & {calls: number})[];
   code: string;
   test: string;
 };
@@ -82,11 +86,14 @@ const strings = (value: unknown): string[] => (Array.isArray(value) ? value : []
 // The backend refuses any other id, so a row that could not be marked is not shown.
 const ID = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
-function evidence(value: unknown): {supporting: EvidenceTask[]; counter: EvidenceTask[]} {
-  const list = (side: unknown): EvidenceTask[] => records(side)
+function taskList(side: unknown): EvidenceTask[] {
+  return records(side)
     .map((item) => ({task_key: str(item.task_key), question: str(item.question)}))
     .filter((item) => item.task_key);
-  return {supporting: list(record(value).supporting), counter: list(record(value).counter)};
+}
+
+function evidence(value: unknown): {supporting: EvidenceTask[]; counter: EvidenceTask[]} {
+  return {supporting: taskList(record(value).supporting), counter: taskList(record(value).counter)};
 }
 
 function lesson(item: Record<string, unknown>): Lesson {
@@ -131,6 +138,13 @@ export function parseLibrary(result: EventPayload): Library | null {
       signature: str(item.signature) || str(item.name),
       summary: str(item.summary),
       learned: item.source === 'learned',
+      status: str(item.status),
+      example: str(item.example),
+      replaces: strings(record(item.evidence).replaces),
+      sourceTasks: taskList(item.source_tasks),
+      usageTasks: records(item.usage_tasks).map((task) => ({
+        task_key: str(task.task_key), question: str(task.question), calls: count(task.calls),
+      })).filter((task) => task.task_key && task.calls > 0),
       shown: item.shown === true,
       human: mark(item.human),
       reason: str(item.reason),

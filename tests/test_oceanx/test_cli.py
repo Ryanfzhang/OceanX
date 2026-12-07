@@ -17,6 +17,24 @@ def test_ocean_cli_exposes_independent_protocol_commands():
     assert "schema-export" in result.output
 
 
+def test_desktop_library_reads_without_opening_a_workspace(tmp_path):
+    runner = CliRunner()
+    builtins = runner.invoke(app, ["desktop-library"])
+    assert builtins.exit_code == 0, builtins.output
+    tools = json.loads(builtins.stdout)["library"]["tools"]
+    assert len(tools) == 8 and all(t["source"] == "packaged" and t["code"] for t in tools)
+    args = ["desktop-library", "--project", str(tmp_path)]
+    assert runner.invoke(app, args).exit_code != 0
+    assert not (tmp_path / ".oceanx").exists()
+    folder = tmp_path / ".oceanx" / "research" / "tools"
+    folder.mkdir(parents=True)
+    (folder / "tools.json").write_text(json.dumps({"tools": {"check_dims": {"human": "right"}}}))
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["library"]["tools"][0]["human"] == "right"
+    assert not (tmp_path / ".oceanx" / "workspace.sqlite3").exists()
+
+
 def test_desktop_provider_setup_persists_credential_outside_settings_and_never_echoes_it(
     monkeypatch, tmp_path: Path
 ):

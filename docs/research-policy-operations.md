@@ -254,10 +254,12 @@ optional, and the desktop no longer asks for it. Effective label: human > judge 
     its own list of the tasks whose code it has read (`tools/learn_state.json`) and runs when
     a task finished since, so a step that got no readable reply is tried again at the next
     update, whether or not the lessons have anything new to review.
-- **The owner.** **Review** in the desktop lists every lesson and tool with its evidence, how
-  often it was shown, named or called, and the latest changes. Two buttons mark an item right (it
-  stays whatever later records say; a retired one comes back) or wrong (it goes and is not
-  proposed again). The same from the shell: `ocean research library --project <dir>` and
+- **The owner.** **Review** opens from the desktop welcome screen. The source selector
+  previews the installed tools or a remembered project's lessons, tools, checks and evidence
+  without opening a workspace. The default is the current project, then the most recently
+  opened project, then the installed tools. Only the active project accepts marks and updates.
+  Keeping a retired item restores it. Unlisting a built-in tool hides it from the skill but
+  leaves it importable. The corresponding shell commands are `ocean research library --project <dir>` and
   `ocean research mark --project <dir> --kind lesson|tool --id <id> --right|--wrong --reviewer <you>`.
   Every change is logged with its reason in `lessons/changes.jsonl` and `tools/changes.jsonl`;
   `lessons/skills/` and `tools/learned/` hold readable exports that tasks do not load.

@@ -10,6 +10,7 @@ const bridge: OceanDesktopBridge = {
   },
   chooseWorkspace: () => ipcRenderer.invoke('ocean:choose-workspace'),
   listProjects: () => ipcRenderer.invoke('ocean:list-projects'),
+  readLibrary: (projectPath) => ipcRenderer.invoke('ocean:read-library', projectPath),
   forgetProject: (projectPath: string) => ipcRenderer.invoke('ocean:forget-project', projectPath),
   chooseWorkspaceSource: (allowImages: boolean, kind?: WorkspaceSourceKind) => ipcRenderer.invoke('ocean:choose-workspace-source', allowImages, kind),
   stageImageAttachment: (attachment: StagedImageAttachment) => ipcRenderer.invoke('ocean:stage-image-attachment', attachment),

@@ -237,6 +237,34 @@ def packaged_source() -> str:
     return (ocean_skill_dirs()[0] / SKILL / "scripts" / f"{MODULE}.py").read_text(encoding="utf-8")
 
 
+# Review-only examples. The test suite runs the assertions against the packaged module.
+# They are neither task observations nor part of the agents' skill text.
+_EXAMPLES = {
+    "check_dims": '''a = xr.DataArray([[1, 2]], dims=("lat", "lon"))
+assert ao.check_dims(a, ("lat", "lon")) is a
+with np.testing.assert_raises(ValueError):
+    ao.check_dims(a, ("lon", "lat"))''',
+    "exact_align": '''a = xr.DataArray([1, 2], coords={"x": [0, 1]}, dims="x")
+with np.testing.assert_raises(ValueError):
+    ao.exact_align(a, a.assign_coords(x=[1, 2]))''',
+    "column_take": '''a = [[10, 20], [30, 40]]
+np.testing.assert_array_equal(ao.column_take(a, [1, 0], axis=0), [30, 20])''',
+    "masked_values": '''a = [[1, 2], [3, 4]]
+mask = [[True, False], [False, True]]
+np.testing.assert_array_equal(ao.masked_values(a, mask), [1, 4])''',
+    "small_sample": '''a = xr.DataArray(np.zeros((3, 5)), dims=("lat", "lon"))
+assert ao.small_sample(a, n=4).shape == (3, 4)''',
+    "weighted_mean": '''a = xr.DataArray([2, np.nan, 6], dims="depth")
+w = xr.DataArray([1, 10, 3], dims="depth")
+assert ao.weighted_mean(a, w, dims="depth").item() == 5''',
+    "rate_per_day": '''assert ao.rate_per_day(2, input_unit="per_second") == 172800
+assert ao.rate_per_day(2, input_unit="per_day") == 2''',
+    "angular_gradient_per_metre": '''g = ao.angular_gradient_per_metre(
+    1, latitude=60, angle_unit="radians", direction="zonal")
+np.testing.assert_allclose(g, 2 / 6371000)''',
+}
+
+
 def _check_statements(tree: ast.AST, *, extra_imports: frozenset[str] = frozenset()) -> None:
     numpy_aliases = {"np", "numpy"}
     for node in ast.walk(tree):
@@ -547,7 +575,25 @@ class ToolBook:
 
     def overview(self) -> list[dict]:
         listed = {tool["name"] for tool in self.mounted()}
-        return [{**tool, "shown": tool["name"] in listed} for tool in self.tools()]
+        source = packaged_source()
+        functions = {node.name: ast.get_source_segment(source, node)
+                     for node in ast.parse(source).body if isinstance(node, ast.FunctionDef)}
+        digests = {d["task_key"]: d for d in self.memory.load_digests()}
+        tools = self.tools()
+        for tool in tools:
+            name = tool["name"]
+            tool["shown"] = name in listed
+            if tool["source"] == "packaged":
+                tool["code"] = functions.get(name, "")
+                tool["example"] = _EXAMPLES.get(name, "")
+            tool["source_tasks"] = [
+                {"task_key": key, "question": digests.get(key, {}).get("question", "")}
+                for key in tool.get("evidence", {}).get("tasks", [])]
+            tool["usage_tasks"] = [
+                {"task_key": key, "question": d.get("question", ""), "calls": calls}
+                for key, d in digests.items() if d.get("finished")
+                and (calls := (d.get("tool_calls") or {}).get(name))]
+        return tools
 
     # --- learning ----------------------------------------------------------------
     def writing_prompt(self, candidates: list[dict]) -> str:

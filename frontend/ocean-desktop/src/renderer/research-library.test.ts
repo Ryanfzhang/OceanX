@@ -28,6 +28,18 @@ const libraryResult = {library: {
 }};
 
 describe('research library', () => {
+  it('keeps tool examples, source questions and actual calls distinct', () => {
+    const task = {task_key: 'key1', question: 'Where did the sea cool?'};
+    const library = parseLibrary({library: {tools: [
+      {name: 'check_dims', code: 'def check_dims(a, dims): ...', example: 'assert ao.check_dims(a, dims) is a',
+        usage_tasks: [{...task, calls: 2}, {...task, calls: 0}, {calls: 3}]},
+      {name: 'anomaly', source: 'learned', evidence: {replaces: ['difference']}, source_tasks: [task]},
+    ]}})!;
+    expect(library.tools[0]).toMatchObject({code: 'def check_dims(a, dims): ...', example: 'assert ao.check_dims(a, dims) is a',
+      sourceTasks: [], usageTasks: [{...task, calls: 2}], test: ''});
+    expect(library.tools[1]).toMatchObject({sourceTasks: [task], replaces: ['difference'], usageTasks: [], example: ''});
+  });
+
   it('parses lessons by skill, tools and changes defensively', () => {
     const library = parseLibrary(libraryResult)!;
     expect(library.skills.map((skill) => [skill.name, skill.limit, skill.reader, skill.lessons.length])).toEqual([
