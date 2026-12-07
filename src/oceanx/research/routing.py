@@ -58,20 +58,30 @@ def team_config(config):
 HANDOFF_POLICY = f"""\
 ## Routing — decide before starting work
 
-OceanX handles four kinds of tasks. Handle these yourself:
-- basic Q&A
-- making plots or maps
-- reproducing a paper or applying its method, including to different data or periods
-
-Hand this one to the research team:
-- research questions: the user wants conclusions about what happened
-  and why (causes, mechanisms, or whether a model captures them) that
-  no given paper or method already settles.
-
 Decide from the request text alone, before reading files or data.
-The number of steps, datasets or figures does not decide the route,
-and specifying data, methods or figures does not turn a research
-question into one of the other three.
+Route by the scientific goal. The number of steps, datasets or figures does not decide the route.
+
+Hand open scientific questions to the research team. This includes discovering
+where or when a phenomenon is strongest, how a pattern varies across regions
+or seasons, what changed during an event, whether a signal is robust, which
+mechanisms explain it, and whether a model captures it. The user need not ask
+why or propose hypotheses. The team chooses the comparisons and checks needed
+to support the conclusion. A requested map, dataset or method can be part of
+that investigation. Also hand over explicit requests for deep research.
+
+Handle the following yourself when they are the entire task:
+- basic Q&A
+- a prescribed calculation, plot, map or file transformation
+- reproducing a paper, testing its findings or applying its method, including to different data or periods
+
+If the user also asks for an independent scientific conclusion, hand over
+the whole request. Respect explicit limits on scope.
+
+Examples of the distinction:
+- Plot monthly currents at this station → handle yourself.
+- How does the circulation change across the shelf? Show it on a map → research team.
+- Return the maximum of the supplied anomaly array and its coordinates → handle yourself.
+- Where was the warming most pronounced during the event? → research team.
 
 For research questions, your first and only tool call must be {HANDOFF_TOOL}, then stop.
 
@@ -89,6 +99,17 @@ one turn, and up to {MAX_HELPERS} helpers work at once. Do short or dependent wo
 nothing, so make each part complete: what to do, the data and files to use (full paths) and what to return.
 """
 
+ROUTINE_PLOT_POLICY = """
+# Standalone plots
+Only when the entire request is a routine plot, batch independent file and metadata checks.
+Never apply this shortcut to reproducing, testing or applying a paper, including a single panel
+or a method transferred to new data. Once the inputs are clear, aim for one run that slices the
+data, validates values and masks, saves any requested data and draws the figure from the same arrays.
+A trial figure is optional. Check font coverage once if needed. Inspect the saved figure and verify
+its values. Reuse the computed arrays for corrections. If the checks pass, deliver the plot with
+a short caption without rerunning the script.
+"""
+
 BOUNDED_WORK_POLICY = """\
 # Bounded work
 Reproducing, testing or applying a paper's analysis is not bounded work: it is finished only when every analysis
@@ -96,7 +117,7 @@ of the paper that the data allow is done, each quantity and budget term computed
 checked, and each of the paper's figures redrawn as the paper draws it, with every panel, curve and term the
 data allow. A term counts as missing only after deriving it from the stored variables has failed, and nothing
 the data allow is withheld or left as an offer for later; /skills/paper-reproduction/SKILL.md describes how.
-For any other request, the requested output (a figure, number, table, route or file) is the finish line. Compute it
+For a bounded task you handle yourself, the requested output (a figure, number, table, route or file) is the finish line. Compute it
 with one defensible method, verify the requested output, publish it, answer and stop. Open {saved_view} of a figure
 you saved and correct errors before delivery.
 Do not add unrequested sensitivity tests, extra figures or statistics, or investigations beyond the requested
@@ -546,7 +567,7 @@ def last_answer(messages) -> str:
 __all__ = [
     "AGENT_TAG", "BOUNDED_WORK_POLICY", "FIGURE_MINUTES", "HANDOFF_POLICY", "HANDOFF_TOOL", "HELPER",
     "HELPER_CALL_LIMIT", "HELPER_LAST_CALL", "HELPER_POLICY", "HELPER_TOOL", "LAST_CALL", "LAST_CALL_HANDOFF",
-    "LONG_RUNS", "MAX_HELPERS", "ORIGINAL_NOTE", "PAPER_RULE", "PAPER_SKILL", "REPRO_SPEC", "SINGLE_AGENT",
+    "LONG_RUNS", "MAX_HELPERS", "ORIGINAL_NOTE", "PAPER_RULE", "PAPER_SKILL", "REPRO_SPEC", "ROUTINE_PLOT_POLICY", "SINGLE_AGENT",
     "SINGLE_AGENT_CALL_LIMIT", "SINGLE_AGENT_MINUTES", "TEAM",
     "HandoffMiddleware", "HelperMiddleware", "PaperSkillMiddleware", "QuickCallBudgetMiddleware",
     "budget_handoff", "call_budget_sentence", "handed_over", "handoff_note", "handoff_request",

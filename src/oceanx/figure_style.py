@@ -37,6 +37,40 @@ STYLE: dict[str, object] = {
 }
 
 
+# Embedded in both the sandbox startup hook and standalone reproduction notebooks.
+# A generic sans-serif list selects a single face. Matplotlib needs a separate
+# family entry to substitute missing glyphs without changing Latin text.
+FONT_SETUP_SOURCE = """
+def _oceanx_font_fallback():
+    import sys
+    from pathlib import Path
+    from matplotlib import font_manager, rcParams
+
+    manager = font_manager.fontManager
+    installed = {entry.name for entry in manager.ttflist}
+    folder = Path(sys.prefix) / "share" / "oceanx" / "fonts"
+    if "Noto Sans SC" not in installed:
+        for weight in ("Regular", "Bold"):
+            font = folder / f"NotoSansSC-{weight}.ttf"
+            if font.is_file():
+                try:
+                    manager.addfont(str(font))
+                    installed.add("Noto Sans SC")
+                except (OSError, RuntimeError, ValueError):
+                    pass
+    families = list(rcParams["font.family"])
+    # Arial lacks the superscript minus used in units such as mg m⁻³.
+    if "DejaVu Sans" not in families and "DejaVu Sans" in installed:
+        families.append("DejaVu Sans")
+    for family in ("Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", "SimHei"):
+        if family in installed:
+            if family not in families:
+                families.append(family)
+            break
+    rcParams["font.family"] = families
+"""
+
+
 def publication_style(font_size: int = FONT_SIZE) -> dict[str, object]:
     """Every setting but the colour cycle, with text sizes scaled from *font_size*."""
     return {**STYLE, **{key: font_size + offset for key, offset in FONT_SIZES.items()}}

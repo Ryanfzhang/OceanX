@@ -28,11 +28,11 @@ function assertExisting(paths) {
   }
 }
 
-export function signedPackageLayout({platform, root = desktopRoot, name = productName, files = existingFiles}) {
+export function signedPackageLayout({platform, architecture = process.arch, root = desktopRoot, name = productName, files = existingFiles}) {
   if (!name) throw new Error('Desktop product name is required for signature verification.');
   const dist = join(root, 'dist');
   if (platform === 'darwin') {
-    const app = join(dist, 'mac', `${name}.app`);
+    const app = join(dist, architecture === 'arm64' ? 'mac-arm64' : 'mac', `${name}.app`);
     return {
       app,
       executables: [

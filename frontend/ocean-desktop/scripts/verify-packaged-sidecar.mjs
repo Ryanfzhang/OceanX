@@ -56,7 +56,7 @@ function assertKnownArguments() {
 }
 
 function defaultAppPath() {
-  if (process.platform === 'darwin') return join(desktopRoot, 'dist', 'mac', `${productName}.app`);
+  if (process.platform === 'darwin') return join(desktopRoot, 'dist', process.arch === 'arm64' ? 'mac-arm64' : 'mac', `${productName}.app`);
   if (process.platform === 'win32') return join(desktopRoot, 'dist', 'win-unpacked');
   throw new Error('Packaged sidecar verification currently supports macOS and Windows bundles only.');
 }

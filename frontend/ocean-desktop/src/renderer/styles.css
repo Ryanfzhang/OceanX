@@ -95,9 +95,9 @@ button, input, textarea, select { transition: border-color 150ms ease, backgroun
 
 
 .conversation-pane { min-width: 0; display: grid; grid-template-rows: var(--topbar) minmax(0, 1fr) auto; overflow: hidden; background: var(--paper); }
-.conversation-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 0 max(24px, calc((100% - var(--column)) / 2)); -webkit-app-region: drag; }
-.conversation-toolbar > div:first-child { min-width: 0; display: flex; align-items: center; gap: 8px; justify-self: start; }
-.conversation-toolbar strong { overflow: hidden; font-size: var(--text-heading); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.conversation-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: center; padding: 0 max(24px, calc((100% - var(--column)) / 2)); -webkit-app-region: drag; }
+.conversation-toolbar > div:first-child { min-width: 0; display: flex; align-items: center; gap: 8px; justify-self: stretch; }
+.conversation-toolbar strong { min-width: 0; display: block; overflow: hidden; font-size: var(--text-heading); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .conversation-actions { align-items: center; margin-right: -8px; }
 .interface-zoom { padding: 4px; border: 0; border-radius: var(--r-s); color: var(--muted); background-color: transparent; cursor: pointer; font-size: var(--text-sm); font-variant-numeric: tabular-nums; -webkit-app-region: no-drag; }
 .interface-zoom:hover { background-color: var(--soft); }
@@ -143,6 +143,7 @@ button, input, textarea, select { transition: border-color 150ms ease, backgroun
 .request-elapsed-time { display: flex; align-items: center; gap: 10px; margin: 0 0 18px; color: var(--faint); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .request-elapsed-time::after { content: ""; height: 1px; flex: 1; background: var(--line); }
 .request-elapsed-time.running { color: var(--faint); }
+.request-elapsed-time.failed { color: var(--red); font-weight: 500; }
 .message { margin: 0 0 20px; font-size: var(--text-prose); line-height: 1.5; }
 .message.user { width: fit-content; max-width: min(85%, 560px); margin-left: auto; padding: 10px 16px; border-radius: var(--r-xl); color: var(--ink); background: var(--bubble); }
 .coordinator-checkpoint > .message-markdown { margin-bottom: 14px; }

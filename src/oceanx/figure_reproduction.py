@@ -56,6 +56,10 @@ mpl.rcParams.update({
 })
 
 
+__FONT_SETUP__
+_oceanx_font_fallback()
+
+
 def save_publication_figure(fig, stem, formats=("svg", "pdf", "png"), dpi=300):
     """Save editable vector originals plus a high-resolution preview."""
     stem = Path(stem)
@@ -484,6 +488,7 @@ def render_oceanmind_view(path):
 '''
 _FIXED_RENDERER_SOURCE = (
     _FIXED_RENDERER_SOURCE.replace("__FONT_SIZE__", repr(figure_style.FONT_SIZE))
+    .replace("__FONT_SETUP__", figure_style.FONT_SETUP_SOURCE)
     .replace("__COLORS__", pformat(figure_style.COLORS, width=100))
     .replace("__STYLE__", pformat(figure_style.STYLE, width=100, sort_dicts=False))
     .replace("__FONT_SIZES__", pformat(figure_style.FONT_SIZES, width=100, sort_dicts=False))

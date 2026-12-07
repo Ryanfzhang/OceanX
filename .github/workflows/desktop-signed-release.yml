@@ -34,20 +34,22 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: frontend/ocean-desktop/package-lock.json
 
       - name: Verify tag matches packaged version
         shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          expected="v$(node -p \"require('./frontend/ocean-desktop/package.json').version\")"
-          test "${{ inputs.tag }}" = "$expected"
+          expected="v$(node -p "require('./frontend/ocean-desktop/package.json').version")"
+          test "$RELEASE_TAG" = "$expected"
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.11"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v6
@@ -55,7 +57,7 @@ jobs:
           enable-cache: true
 
       - name: Install Python dependencies
-        run: uv sync --extra dev --extra ocean-runtime --extra desktop-build
+        run: uv sync --python 3.11 --extra dev --extra ocean-runtime --extra desktop-build
 
       - name: Install Desktop dependencies
         working-directory: frontend/ocean-desktop
@@ -71,15 +73,16 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          npm run build:python
           npm run build:sidecar
           npm run package:release:mac:signed
 
       - name: Generate signed macOS release metadata
         shell: bash
         run: |
-          version="$(node -p \"require('./frontend/ocean-desktop/package.json').version\")"
+          version=$(node -p "require('./frontend/ocean-desktop/package.json').version")
           .venv/bin/python scripts/generate_desktop_release_manifest.py \
-            --app "frontend/ocean-desktop/dist/mac/Ocean Research Partner.app" \
+            --app "frontend/ocean-desktop/dist/${{ matrix.architecture == 'arm64' && 'mac-arm64' || 'mac' }}/OceanX.app" \
             --output "release-metadata/macos-${{ matrix.architecture }}" \
             --version "$version"
 
@@ -107,20 +110,22 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: frontend/ocean-desktop/package-lock.json
 
       - name: Verify tag matches packaged version
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          $expected = "v$(node -p \"require('./frontend/ocean-desktop/package.json').version\")"
-          if ("${{ inputs.tag }}" -ne $expected) { throw "Release tag must equal $expected." }
+          $expected = 'v' + (Get-Content frontend/ocean-desktop/package.json -Raw | ConvertFrom-Json).version
+          if ($env:RELEASE_TAG -ne $expected) { throw "Release tag must equal $expected." }
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.11"
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v6
@@ -128,7 +133,7 @@ jobs:
           enable-cache: true
 
       - name: Install Python dependencies
-        run: uv sync --extra dev --extra ocean-runtime --extra desktop-build
+        run: uv sync --python 3.11 --extra dev --extra ocean-runtime --extra desktop-build
 
       - name: Install Desktop dependencies
         working-directory: frontend/ocean-desktop
@@ -141,6 +146,7 @@ jobs:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: |
+          npm run build:python
           npm run build:sidecar
           npm run package:release:win:signed
 

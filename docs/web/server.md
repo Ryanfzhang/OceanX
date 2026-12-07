@@ -130,7 +130,7 @@ size/checksum and are bounded to 25 MiB per file. Reopening a result renews a gr
 No web `.env.local` or frontend rebuild is needed to change it. The server returns
 only this browser map key to the frontend; as in Desktop, it is visible in tile
 requests. Model API credentials are never returned. Empty uses the repository's
-local Natural Earth 1:110m geography; local geography also sits under CARTO tiles.
+local Natural Earth 1:10,000,000 geography; local geography also sits under CARTO tiles.
 Scientific overlays and Desktop map configuration are unchanged.
 
 ## Cleanup

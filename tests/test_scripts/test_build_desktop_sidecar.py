@@ -24,6 +24,25 @@ def _module():
     return module
 
 
+def test_sandbox_can_copy_figure_sources_from_the_frozen_bundle(tmp_path: Path) -> None:
+    from oceanx import expert_execution
+
+    source = Path(__file__).resolve().parents[2] / "src"
+    _module()._install_execution_sources(source, tmp_path)
+    package = tmp_path / "_internal" / "oceanx"
+    # scientific_view.py is included separately by PyInstaller --add-data.
+    (package / "scientific_view.py").write_bytes((source / "oceanx/scientific_view.py").read_bytes())
+    from unittest.mock import patch
+
+    with patch.object(expert_execution, "__file__", str(package / "expert_execution.py")):
+        expert_execution._install_result_runtime(tmp_path / "isolated")
+        assert expert_execution._analysis_probe_source().is_file()
+    for name in ("figure_check.py", "ocean_layers.py"):
+        assert (package / name).read_bytes() == (source / "oceanx" / name).read_bytes()
+    assert (tmp_path / "isolated/oceanx/figure_style.py").is_file()
+    assert (tmp_path / "isolated/oceanx_array_ops.py").is_file()
+
+
 def test_frozen_sidecar_baseline_is_generated_by_the_final_executable(monkeypatch, tmp_path: Path) -> None:
     module = _module()
     manifest = capture_frozen_scientific_runtime_manifest(

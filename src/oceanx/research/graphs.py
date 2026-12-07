@@ -56,6 +56,7 @@ from oceanx.research.routing import (
     LONG_RUNS,
     PAPER_SKILL,
     REPRO_SPEC,
+    ROUTINE_PLOT_POLICY,
     SINGLE_AGENT,
     SINGLE_AGENT_CALL_LIMIT,
     SINGLE_AGENT_MINUTES,
@@ -603,6 +604,11 @@ def bounded_work_policy(static: bool) -> str:
                                       long_runs=LONG_RUNS)
 
 
+def single_agent_task_policy(papers: list[str]) -> str:
+    """Keep routine plotting advice out of paper tasks and their delegated work."""
+    return paper_rule(papers) if papers else ROUTINE_PLOT_POLICY
+
+
 def coordinator_report_path(config) -> Path:
     c = config["configurable"]
     return (host().task_workspace_projector.ensure_task_root(c["task_id"]) /
@@ -962,7 +968,7 @@ async def build(config, role: str, *, run: AgentRun | None = None, middleware=No
                        "array analysis of saved results or small data; use execute for shell work and for "
                        "parallel passes over many files.\n" + bounded_work_policy(static))
             if role == SINGLE_AGENT:
-                prompt += paper_rule(papers)
+                prompt += single_agent_task_policy(papers)
         else:
             prompt += (f"\nEach execute or ocean_expert_run_code run is stopped after {RESEARCH_CODE_SECONDS} s; "
                        "a larger timeout does not extend it. Split long work. ocean_expert_run_code keeps Python "

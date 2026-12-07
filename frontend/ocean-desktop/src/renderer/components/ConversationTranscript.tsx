@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react';
 import {BarChart3, BookOpen, ChevronDown, ChevronRight, Image as ImageIcon, MessageSquare, Sparkles, Timer} from 'lucide-react';
 
+import {requestClock} from '../request-clock.js';
 import {presentTranscript, type PresentedTranscriptGroup} from '../conversation-presentation.js';
 import {agentDisplayName} from '../agent-display-name.js';
 import {CompactLogMarkdown, InlineMarkdown, MessageMarkdown, referencedResultKeys, type MarkdownResultLink} from '../message-markdown.js';
@@ -187,26 +188,39 @@ function requestTimeBounds(group: PresentedTranscriptGroup): {startedAt: number 
   return {startedAt, endedAt: finalAt ?? stoppedAt, finalAt};
 }
 
-function RequestElapsedTime({group}: {group: PresentedTranscriptGroup}): React.JSX.Element | null {
+function useRequestNow(running: boolean): number {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!running) return;
+    const interval = window.setInterval(() => tick(value => value + 1), 1_000);
+    return () => window.clearInterval(interval);
+  }, [running]);
+  return requestClock.now();
+}
+
+function RequestElapsedTime({group, workflow}: {
+  group: PresentedTranscriptGroup;
+  workflow: ResearchTask['workflow'];
+}): React.JSX.Element | null {
   const {text: uiText} = useUiLanguage();
   const {startedAt, endedAt, finalAt} = requestTimeBounds(group);
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!group.active || startedAt === null) return;
-    setNow(Date.now());
-    const interval = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(interval);
-  }, [group.active, startedAt]);
-
+  const now = useRequestNow(group.active && startedAt !== null);
   if (startedAt === null) return null;
   const elapsed = Math.max(0, (group.active ? now : endedAt ?? startedAt) - startedAt);
+  // A final message may contain an execution error. Only the matching
+  // workflow can certify completion, including after a page reload.
+  const state = workflow && workflow.request_id === group.requestId ? workflow.state : null;
+  const failed = state === 'failed' || state === 'incomplete';
+  let status = uiText('Elapsed', '用时');
+  if (state === 'failed') status = uiText('Failed after', '执行失败，用时');
+  else if (state === 'incomplete') status = uiText('Incomplete after', '未完成，用时');
+  else if (state === 'cancelled' || group.finalItem?.interrupted || finalAt === null)
+    status = uiText('Stopped after', '已停止，用时');
+  else if (state === 'completed') status = uiText('Completed in', '已完成，用时');
   const label = group.active
     ? `${uiText('Running', '运行中')} · ${clockDuration(elapsed)}`
-    : finalAt !== null
-      ? `${uiText('Completed in', '完成于')} ${completedDuration(elapsed)}`
-      : `${uiText('Stopped after', '停止于')} ${completedDuration(elapsed)}`;
-  return <p className={`request-elapsed-time${group.active ? ' running' : ''}`}>{label}</p>;
+    : `${status} ${completedDuration(elapsed)}`;
+  return <p className={`request-elapsed-time${group.active ? ' running' : failed ? ' failed' : ''}`}>{label}</p>;
 }
 
 function Working({
@@ -234,7 +248,6 @@ function Working({
   // unless the user opened or folded it for this request before.
   const [canvasCollapsed, setCanvasCollapsed] = useState(() => rememberedCanvasCollapsed(group.requestId) ?? !group.active);
   const [stepsOpen, setStepsOpen] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
   const process = group.processItems.filter((item) =>
     (item.role === 'assistant' || item.role === 'system') && item.item_id !== hiddenProcessItemId,
   );
@@ -315,12 +328,7 @@ function Working({
   useEffect(() => {
     if (traceRef.current) traceRef.current.scrollTop = traceRef.current.scrollHeight;
   }, [process.length, live, expertResults.length]);
-  useEffect(() => {
-    if (!group.active || timing.startedAt === null) return;
-    setNow(Date.now());
-    const interval = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(interval);
-  }, [group.active, timing.startedAt]);
+  const now = useRequestNow(group.active && matchingTeam !== null && timing.startedAt !== null);
   if (!group.active && !matchingTeam) {
     // A finished single agent keeps its working notes behind one fold above the answer.
     const notes = process.filter((item) => text(item).trim());
@@ -584,7 +592,7 @@ export function ConversationTranscript({
       }));
       return <section className="conversation-exchange" key={group.key}>
         {group.userItems.map((item) => <article className="message user" key={item.item_id}><MessageMarkdown content={text(item)} /></article>)}
-        {!group.active || !groupHasTeam ? <RequestElapsedTime group={group} /> : null}
+        {!group.active || !groupHasTeam ? <RequestElapsedTime group={group} workflow={task?.workflow} /> : null}
         <Working
           group={group}
           streaming={streaming}

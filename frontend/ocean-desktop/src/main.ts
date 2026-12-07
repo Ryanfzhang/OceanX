@@ -576,20 +576,22 @@ class OceanBackendSidecar {
     this.readyEvent = null;
     this.activeTaskId = null;
     this.grantedResources.clear();
-    if (!child || child.exitCode !== null) {
+    if (!child || child.exitCode !== null || child.signalCode !== null) {
       return;
     }
-    child.kill('SIGTERM');
     await new Promise<void>((resolveStop) => {
+      // EOF lets the gateway stop its own Agent Server before it exits.
+      // Killing the gateway first leaves the server running after app quit.
       const timeout = setTimeout(() => {
         if (child.exitCode === null) {
           child.kill('SIGKILL');
         }
-      }, 5_000);
+      }, 35_000);
       child.once('exit', () => {
         clearTimeout(timeout);
         resolveStop();
       });
+      child.stdin.end();
     });
   }
 

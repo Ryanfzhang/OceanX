@@ -43,13 +43,15 @@ describe('desktop release signing gates', () => {
       '/release-root/dist/OceanX-0.1.0.dmg',
       '/release-root/dist/OceanX-0.1.0-mac.zip',
     ].filter((path) => matcher(path.slice(directory.length + 1)));
-    expect(signedPackageLayout({platform: 'darwin', root, name: 'OceanX', files})).toMatchObject({
+    expect(signedPackageLayout({platform: 'darwin', architecture: 'x64', root, name: 'OceanX', files})).toMatchObject({
       app: '/release-root/dist/mac/OceanX.app',
       executables: [
         '/release-root/dist/mac/OceanX.app/Contents/MacOS/OceanX',
         '/release-root/dist/mac/OceanX.app/Contents/Resources/sidecar/ocean-backend/ocean-backend',
       ],
     });
+    expect(signedPackageLayout({platform: 'darwin', architecture: 'arm64', root, name: 'OceanX', files}))
+      .toMatchObject({app: '/release-root/dist/mac-arm64/OceanX.app'});
     expect(hasDeveloperIdAuthority('Authority=Developer ID Application: Ocean Partner (TEAM123456)')).toBe(true);
     expect(hasDeveloperIdAuthority('Authority=Apple Development: Ocean Partner')).toBe(false);
   });

@@ -78,7 +78,35 @@ def test_one_style_serves_the_figures_agents_draw_and_the_drawing_of_interactive
         renderer = compile(_FIXED_RENDERER_SOURCE, "<oceanx-fixed-renderer>", "exec")
         exec(renderer, {})  # noqa: S102 - the bundled renderer
         drawn = {key: mpl.rcParams[key] for key in publication_style()}
-    assert drawn == {**publication_style(), "font.family": ["sans-serif"]}  # matplotlib keeps families as a list
+    families = drawn.pop("font.family")
+    assert families[:2] == ["sans-serif", "DejaVu Sans"]
+    assert drawn == {key: value for key, value in publication_style().items() if key != "font.family"}
+
+
+def test_cjk_and_scientific_units_in_saved_figures(tmp_path):
+    import warnings
+
+    import matplotlib as mpl
+    from pypdf import PdfReader
+
+    from oceanx.figure_reproduction import _FIXED_RENDERER_SOURCE
+
+    with mpl.rc_context(), warnings.catch_warnings():
+        ns = {}
+        exec(_FIXED_RENDERER_SOURCE, ns)  # noqa: S102 - the bundled renderer
+        if "Noto Sans SC" not in mpl.rcParams["font.family"]:
+            pytest.skip("Noto Sans SC is not installed in this runtime")
+        warnings.filterwarnings("error", message="Glyph .*missing from font.*")
+        fig, ax = ns["plt"].subplots()
+        try:
+            ax.set_title("海表叶绿素")
+            ax.set_xlabel("经度 Longitude (°E)")
+            ax.set_ylabel("Chl-a (mg m⁻³)")
+            fig.savefig(tmp_path / "sample.png")
+            fig.savefig(tmp_path / "sample.pdf")
+            assert "叶绿素" in PdfReader(tmp_path / "sample.pdf").pages[0].extract_text()
+        finally:
+            ns["plt"].close(fig)
 
 
 @pytest.mark.asyncio

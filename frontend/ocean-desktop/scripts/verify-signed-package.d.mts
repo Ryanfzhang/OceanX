@@ -15,6 +15,7 @@ type WindowsSignedPackageLayout = {
 
 export function signedPackageLayout(options: {
   platform: 'darwin' | 'win32';
+  architecture?: 'arm64' | 'x64';
   root?: string;
   name?: string;
   files?: FileFinder;

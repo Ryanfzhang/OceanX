@@ -23,6 +23,19 @@ from oceanx.scientific_runtime import (
 FROZEN_RUNTIME_PROBE_TIMEOUT_SECONDS = 120
 
 
+def _install_execution_sources(source: Path, built: Path) -> None:
+    """The external scientific interpreter cannot import the sidecar's frozen archive."""
+    relative_files = (
+        "analysis_probe.py", "figure_check.py", "figure_preview.py", "figure_reproduction.py",
+        "figure_style.py", "palettes.py", "ocean_layers.py",
+        "resources/skills/core/xarray-array-ops/scripts/oceanx_array_ops.py",
+    )
+    for name in relative_files:
+        target = built / "_internal" / "oceanx" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source / "oceanx" / name, target)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
@@ -137,6 +150,7 @@ def main() -> int:
             return broker_build.returncode
         if not broker.is_file():
             raise RuntimeError(f"Windows sandbox broker was not copied beside the sidecar: {broker}")
+    _install_execution_sources(source, built)
     _write_frozen_runtime_baseline(executable, built / FROZEN_SCIENTIFIC_RUNTIME_FILENAME)
     output.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(built, output)

@@ -119,18 +119,36 @@ def test_a_request_handed_over_continues_in_research_mode():
 
 # --- prompts, skills and tools ------------------------------------------------------------------------
 
+def test_paper_tasks_never_receive_the_standalone_plot_shortcut():
+    standalone = graphs.single_agent_task_policy([])
+    assert "A trial figure is optional" in standalone
+    assert "Never apply this shortcut to reproducing, testing or applying a paper" in standalone
+    for papers in (["paper.txt"], ["first.txt", "second.txt"]):
+        instructions = graphs.single_agent_task_policy(papers)
+        assert instructions == paper_rule(papers)
+        assert "reproduce, test or apply" in instructions
+        assert "Standalone plots" not in instructions
+    for static in (False, True):
+        assert "Standalone plots" not in graphs.bounded_work_policy(static)
+
+
 def test_the_policies_name_the_tools_the_rule_and_the_finish_line():
     handoff, helpers = " ".join(HANDOFF_POLICY.split()), " ".join(HELPER_POLICY.split())
-    assert "OceanX handles four kinds of tasks. Handle these yourself:" in handoff
+    assert "Hand open scientific questions to the research team" in handoff
+    assert "where or when a phenomenon is strongest" in handoff
+    assert "how a pattern varies across regions or seasons" in handoff
+    assert "The user need not ask why or propose hypotheses" in handoff
+    assert "Show it on a map → research team" in handoff
+    assert "a prescribed calculation, plot, map or file transformation" in handoff
+    assert "its coordinates → handle yourself" in handoff
     assert "basic Q&A" in handoff
-    assert "no given paper or method already settles" in handoff
     assert "Decide from the request text alone, before reading files or data." in handoff
     assert "The number of steps, datasets or figures does not decide the route" in handoff
     assert "ROUTE:" not in handoff
     assert f"For research questions, your first and only tool call must be {HANDOFF_TOOL}, then stop." in handoff
     assert "Do not inspect data to decide the initial route." in handoff
     # Reproduction with new data stays with the single agent and is not cut short as bounded work.
-    assert "reproducing a paper or applying its method, including to different data or periods" in handoff
+    assert "reproducing a paper, testing its findings or applying its method, including to different data or periods" in handoff
     # The exception comes first: placed after "the requested output is the finish line", it lost to it and
     # a paper's analysis on new data ended with one figure and the rest offered for later (2026-11-01).
     bounded = " ".join(graphs.bounded_work_policy(False).split())

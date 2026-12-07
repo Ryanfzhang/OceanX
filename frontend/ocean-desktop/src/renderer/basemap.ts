@@ -1,5 +1,5 @@
 import type {StyleSpecification} from 'maplibre-gl';
-import landUrl from './assets/basemap/ne_110m_land.geojson?url';
+import landUrl from './assets/basemap/ne_10m_land.geojson?url';
 
 let configuredKey = '';
 
@@ -25,7 +25,7 @@ export function createBasemapStyle(cartoKey: string): StyleSpecification {
   return {
     version: 8,
     sources: {
-      land: {type: 'geojson', data: landUrl, attribution: 'Natural Earth (public domain)'},
+      land: {type: 'geojson', data: landUrl, tolerance: 0.2, maxzoom: 12, attribution: 'Natural Earth (public domain)'},
       ...(key ? {'carto-light': {
         type: 'raster' as const,
         tiles: cartoTiles(key, false),

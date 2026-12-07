@@ -2,6 +2,7 @@ import {spawnSync} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {developmentPython} from '../src/shared/python-environment.mjs';
 
 import {assertReleaseTarget, sidecarArchitectures} from './release-target.mjs';
 import {assertReleaseSigningEnvironment, signedElectronBuilderArguments} from './release-signing.mjs';
@@ -34,21 +35,44 @@ const release = assertReleaseTarget({
   sidecarArchitectures: sidecarArchitectures(process.platform, executable),
 });
 
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+// Use Node directly. Windows does not execute .cmd shims via spawnSync.
+const npmCli = process.env.npm_execpath;
+if (!npmCli) throw new Error('Launch this script using npm run package:release:mac or package:release:win.');
+const builder = resolve(desktopRoot, 'node_modules/electron-builder/cli.js');
+const npmRun = (...args) => run(process.execPath, [npmCli, 'run', ...args]);
+const pack = (...args) => run(process.execPath, [builder, ...args, '--publish', 'never']);
 function run(command, args) {
   const result = spawnSync(command, args, {cwd: desktopRoot, stdio: 'inherit'});
   if (result.error) throw new Error(`Could not start ${command}: ${result.error.message}`);
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-run(npm, ['run', 'build']);
-run(npm, ['run', 'verify:sidecar']);
-if (target === 'mac') {
-  run(npx, ['electron-builder', '--mac', 'zip', 'dmg', `--${release.architecture}`, ...(signed ? signedElectronBuilderArguments(process.platform) : [])]);
+const pythonFolder = resolve(desktopRoot, 'sidecar', 'python');
+const pythonExe = resolve(pythonFolder, target === 'mac' ? 'bin/python3.11' : 'python.exe');
+if (!existsSync(pythonExe)) throw new Error('Missing bundled Python. Run npm run build:python first.');
+assertReleaseTarget({platform: process.platform, nodeArchitecture: process.arch,
+  sidecarArchitectures: sidecarArchitectures(process.platform, pythonExe)});
+const verifyPython = (prefix) => run(developmentPython(),
+  [resolve(desktopRoot, '../../scripts/build_desktop_python.py'), '--verify', prefix]);
+verifyPython(pythonFolder);
+npmRun('build');
+npmRun('verify:sidecar');
+const arch = `--${release.architecture}`;
+const macApp = resolve(desktopRoot, 'dist', release.architecture === 'arm64' ? 'mac-arm64' : 'mac', 'OceanX.app');
+const signing = signed ? signedElectronBuilderArguments(process.platform) : [];
+if (!signed) process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
+if (target === 'mac' && !signed) {
+  pack('--mac', 'dir', arch);
+  run('codesign', ['--force', '--deep', '--sign', '-', '--timestamp=none', macApp]);
+  run('codesign', ['--verify', '--deep', '--strict', macApp]);
+  pack('--prepackaged', macApp, '--mac', 'dmg', arch);
+} else if (target === 'mac') {
+  pack('--mac', 'zip', 'dmg', arch, ...signing);
 } else {
-  run(npx, ['electron-builder', '--win', 'nsis', `--${release.architecture}`, ...(signed ? signedElectronBuilderArguments(process.platform) : [])]);
+  pack('--win', 'nsis', arch, ...signing);
 }
-run(npm, ['run', 'verify:package']);
-run(npm, ['run', 'verify:package-launch']);
-if (signed) run(npm, ['run', 'verify:signature', '--', target]);
+const resources = target === 'mac' ? resolve(macApp, 'Contents/Resources') : resolve(desktopRoot, 'dist/win-unpacked/resources');
+verifyPython(resolve(resources, 'sidecar/python'));
+npmRun('verify:package');
+npmRun('verify:package-launch');
+if (signed) npmRun('verify:signature', '--', target);

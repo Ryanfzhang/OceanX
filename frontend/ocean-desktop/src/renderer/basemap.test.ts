@@ -1,13 +1,25 @@
 import {describe, expect, it} from 'vitest';
 import {applyBasemapTheme, configureBasemap, createBasemapStyle, getBasemapStyle} from './basemap.js';
 import {desktopMapConfig} from '../shared/map-config.js';
+import landData from './assets/basemap/ne_10m_land.geojson?raw';
 
 describe('runtime map configuration', () => {
   it('uses bundled geography when no map key is configured', () => {
     const style = createBasemapStyle('');
     expect(style.sources.land.type).toBe('geojson');
+    expect(style.sources.land).toMatchObject({data: expect.stringContaining('ne_10m_land')});
     expect(style.sources['carto-light']).toBeUndefined();
     expect(style.layers.map(layer => layer.id)).toContain('coastline');
+  });
+
+  it('retains regional coastline detail and offshore islands around Taiwan', () => {
+    type Polygon = {geometry: {coordinates: [number, number][][]}};
+    const {features}: {features: Polygon[]} = JSON.parse(landData);
+    const rings = features.map(({geometry}) => geometry.coordinates[0]);
+    const within = (west: number, south: number, east: number, north: number) =>
+      rings.filter(ring => ring.every(([x, y]) => x > west && x < east && y > south && y < north));
+    expect(within(120, 21.8, 122.1, 25.4).some(ring => ring.length > 200)).toBe(true);
+    expect(within(119.5, 23.45, 119.7, 23.7).length).toBeGreaterThan(0);
   });
 
   it('changes the map at runtime with an encoded browser key', () => {

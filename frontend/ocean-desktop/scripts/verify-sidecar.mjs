@@ -133,9 +133,19 @@ export async function verifySidecar(executable) {
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
-      child.kill('SIGTERM');
-      if (error) rejectReady(error);
-      else resolveReady();
+      if (child.exitCode !== null || child.signalCode !== null || !child.pid) {
+        rejectReady(error ?? new Error('Desktop gateway exited before shutdown.'));
+        return;
+      }
+      // Let the gateway tear down its local Agent Server before removing state.
+      const shutdown = setTimeout(() => child.kill('SIGKILL'), 35_000);
+      child.once('exit', (code) => {
+        clearTimeout(shutdown);
+        if (error) rejectReady(error);
+        else if (code !== 0) rejectReady(new Error(`Desktop gateway shutdown failed (${code}).`));
+        else resolveReady();
+      });
+      child.stdin.end();
     };
     const timeout = setTimeout(
       () => finish(new Error(`Desktop sidecar did not emit system.ready within ${coldStartTimeoutMs / 1_000} seconds.`)),

@@ -25,6 +25,7 @@ import {readParallelExperts, writeParallelExperts, type ParallelExperts} from '.
 import {forgetProject, mergeRememberedProjects, parseProjectCatalog, rememberProject, upsertTaskPreservingOrder, type ProjectCatalogEntry} from './project-catalog.js';
 import {revisionFromRequestFailure} from './request-recovery.js';
 import {requestId} from './request-id.js';
+import {requestClock} from './request-clock.js';
 import {updateRequestActivity, type RequestActivity} from './request-activity.js';
 import {isAnalysisNotebook, isDataResult, isNetCDFFile, isStaticFigure, staticFigureImage, taskResultRefKey} from './types.js';
 import type {AppearanceTheme, ArtifactSummary, ArtifactVersion, DeliveryManifest, DisplayDensity, EventPayload, OceanEvent, RequestContext, ResearchTask, ResolvedAppearanceTheme, ResultDocument, TaskOutput, TaskResultFile, TaskResultRecord, TeamSnapshot, TranscriptItem, Workspace} from './types.js';
@@ -91,7 +92,7 @@ function speechRecognitionConstructor(): SpeechRecognitionConstructor | null {
 }
 
 function optimisticUser(request: string, value: string): TranscriptItem {
-  return {item_id: `optimistic_${request}`, request_id: request, role: 'user', text: value, created_at: new Date().toISOString()};
+  return {item_id: `optimistic_${request}`, request_id: request, role: 'user', text: value, created_at: new Date(requestClock.now()).toISOString()};
 }
 
 function reconcile(items: TranscriptItem[], incoming: TranscriptItem): TranscriptItem[] {
@@ -99,9 +100,8 @@ function reconcile(items: TranscriptItem[], incoming: TranscriptItem): Transcrip
   if (exact >= 0) return items.map((item, index) => index === exact ? {...item, ...incoming, created_at: incoming.created_at ?? item.created_at} : item);
   if (incoming.role === 'user' && incoming.request_id) {
     const optimistic = items.findIndex((item) => item.item_id === `optimistic_${incoming.request_id}`);
-    // Keep the optimistic send time: elapsed timing starts when the question is
-    // handed to OceanX, not when the backend echoes the transcript item.
-    if (optimistic >= 0) return items.map((item, index) => index === optimistic ? {...incoming, created_at: item.created_at ?? incoming.created_at} : item);
+    // Use the same start time as a restored task once the server confirms it.
+    if (optimistic >= 0) return items.map((item, index) => index === optimistic ? {...incoming, created_at: incoming.created_at ?? item.created_at} : item);
   }
   return [...items, incoming].sort((a, b) => (a.sequence ?? Number.MAX_SAFE_INTEGER) - (b.sequence ?? Number.MAX_SAFE_INTEGER));
 }
@@ -411,6 +411,7 @@ export function App(): React.JSX.Element {
     const next = {client_id: clientId, session_id: sessionId, workspace_id: 'ws_desktop'} as RequestContext;
     contextRef.current = next; setContext(next);
     const sessionIdRequest = requestId('session_open');
+    requestClock.opening(sessionIdRequest);
     void send({protocol_version: 2, request_id: sessionIdRequest, type: 'session.open', payload: {requested_workspace_id: 'ws_desktop'}, context: next});
     const workspaceOpenId = requestId('workspace_open');
     handlers.current.set(workspaceOpenId, (result) => {
@@ -481,7 +482,13 @@ export function App(): React.JSX.Element {
       setTaskLoading(false);
       return;
     }
+    if (event.type === 'request.accepted' && payload.request_type === 'session.open' && event.request_id) {
+      requestClock.accepted(event.request_id, event.timestamp);
+      return;
+    }
     if (event.type === 'request.accepted' && payload.request_type === 'session.submit' && event.request_id) {
+      // A late acknowledgement from a background task must not own this timer.
+      if (event.task_id && event.task_id !== selectedTaskIdRef.current) {refreshTasks(); return;}
       activeRequestRef.current = event.request_id;
       setActiveRequestId(event.request_id); refreshTasks(); return;
     }

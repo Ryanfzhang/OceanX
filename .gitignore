@@ -57,6 +57,9 @@ pnpm-debug.log*
 # Generated Desktop scientific runtime; rebuilt per target platform.
 frontend/ocean-desktop/sidecar/
 frontend/ocean-desktop/.sidecar-build/
+frontend/ocean-desktop/.runtime-build-*/
+/.build-env/
+/.agent-review/
 frontend/ocean-desktop/dist-electron/
 
 # Native build outputs

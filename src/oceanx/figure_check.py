@@ -194,7 +194,7 @@ def _learned(figure) -> tuple[list[str], list[dict]]:
     return ran, found
 
 
-def install() -> None:
+def install(setup_fonts=None) -> None:
     """Check each figure the code saves to a file, after saving it."""
     from functools import wraps
 
@@ -203,6 +203,8 @@ def install() -> None:
 
     if getattr(Figure.savefig, "_oceanx_checked", False):
         return
+    if setup_fonts is not None:
+        setup_fonts()
     save = Figure.savefig
 
     @wraps(save)  # pyplot copies its savefig from Figure.savefig and checks that name
@@ -232,6 +234,9 @@ def install() -> None:
 class _WhenImported:
     """Install the check when the code first imports matplotlib's figures, not before."""
 
+    def __init__(self, setup_fonts):
+        self.setup_fonts = setup_fonts
+
     def find_spec(self, name, path=None, target=None):
         if name != "matplotlib.figure":
             return None
@@ -242,6 +247,7 @@ class _WhenImported:
         if spec is None or spec.loader is None:
             return spec
         loader = spec.loader
+        setup_fonts = self.setup_fonts
 
         class _Loader:
             def create_module(self, spec):
@@ -250,7 +256,7 @@ class _WhenImported:
             def exec_module(self, module):
                 loader.exec_module(module)
                 try:
-                    install()
+                    install(setup_fonts)
                 except Exception:  # noqa: BLE001, S110 - figures are drawn unchecked rather than not at all
                     pass
 
@@ -258,15 +264,18 @@ class _WhenImported:
         return spec
 
 
-def install_when_imported() -> None:
+def install_when_imported(setup_fonts=None) -> None:
     """What the agent's Python runs at its start (sitecustomize)."""
     if "matplotlib.figure" in sys.modules:
-        install()
+        install(setup_fonts)
     elif not any(isinstance(finder, _WhenImported) for finder in sys.meta_path):
-        sys.meta_path.insert(0, _WhenImported())
+        sys.meta_path.insert(0, _WhenImported(setup_fonts))
 
 
 def sitecustomize(learned: str = "") -> str:
     """This file as the sitecustomize of an agent's Python, followed by the project's ``learned`` checks."""
+    from oceanx.figure_style import FONT_SETUP_SOURCE
+
     with open(__file__, encoding="utf-8") as stream:
-        return stream.read() + (f"\n\n{learned.strip()}\n" if learned.strip() else "") + "\n\ninstall_when_imported()\n"
+        checks = stream.read() + (f"\n\n{learned.strip()}\n" if learned.strip() else "")
+    return checks + "\n" + FONT_SETUP_SOURCE + "\ninstall_when_imported(_oceanx_font_fallback)\n"

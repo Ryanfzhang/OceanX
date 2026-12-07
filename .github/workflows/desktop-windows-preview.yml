@@ -1,0 +1,62 @@
+name: OceanX Windows x64 preview
+run-name: ${{ inputs.build_id || 'OceanX Windows x64 preview' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_id:
+        description: Optional identifier for the local packaging script
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      OCEAN_PYTHON: ${{ github.workspace }}\.build-env\Scripts\python.exe
+      UV_NO_PROGRESS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/ocean-desktop/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - uses: astral-sh/setup-uv@v6
+      - name: Prepare the native build tools
+        shell: pwsh
+        run: |
+          rustup show active-toolchain
+          uv venv --python 3.11 .build-env
+          uv pip install --python "$env:OCEAN_PYTHON" ".[ocean-runtime,desktop-build]"
+          npm --prefix frontend/ocean-desktop ci
+      - name: Build NSIS installer and test the packaged app with a fresh profile
+        working-directory: frontend/ocean-desktop
+        run: npm run installer:win
+      - name: Record the preview limitation and installer hashes
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem frontend/ocean-desktop/dist -File -Filter *.exe)
+          if ($files.Count -ne 1) { throw 'Expected one NSIS installer' }
+          $hash = (Get-FileHash $files[0] -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($files[0].Name)" | Set-Content frontend/ocean-desktop/dist/SHA256SUMS.txt -Encoding utf8
+          'Internal preview. Native Windows scientific code execution is disabled pending sandbox validation.' | Add-Content $env:GITHUB_STEP_SUMMARY
+      - name: Save internal preview (no publication)
+        uses: actions/upload-artifact@v4
+        with:
+          name: OceanX-Windows-x64-preview
+          path: |
+            frontend/ocean-desktop/dist/*.exe
+            frontend/ocean-desktop/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
