@@ -18,6 +18,16 @@ def interpreter(prefix: Path) -> Path:
     return prefix / ("python.exe" if os.name == "nt" else "bin/python3.11")
 
 
+def installed_runtime(dest: Path) -> Path:
+    # uv also creates a minor-version alias. On Windows a directory junction
+    # looks like a normal directory to Python 3.11, so match the full version.
+    roots = [p for p in dest.glob(f"cpython-{PYTHON_VERSION}-*")
+             if p.resolve().parent == dest.resolve() and interpreter(p).is_file()]
+    if len(roots) != 1:
+        raise RuntimeError(f"Expected one CPython {PYTHON_VERSION} installation, found {list(dest.iterdir())}")
+    return roots[0].resolve()
+
+
 def run(*cmd: object, cwd: Path = ROOT) -> None:
     subprocess.run([str(s) for s in cmd], check=True, cwd=cwd)
 
@@ -82,11 +92,8 @@ def main() -> None:
         work = Path(tmp)
         dest = work / "install"
         run("uv", "python", "install", PYTHON_VERSION, "--install-dir", dest, "--no-bin")
-        roots = [p for p in dest.iterdir() if not p.is_symlink() and interpreter(p).is_file()]
-        if len(roots) != 1:
-            raise RuntimeError("Expected one native standalone Python")
         stage = work / "python"
-        roots[0].rename(stage)
+        installed_runtime(dest).rename(stage)
         run("uv", "pip", "install", "--python", interpreter(stage), "--break-system-packages",
             "--link-mode", "copy", ".[ocean-runtime]")
         prepare(stage)
