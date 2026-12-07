@@ -95,20 +95,22 @@ button, input, textarea, select { transition: border-color 150ms ease, backgroun
 .conversation-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 0 max(24px, calc((100% - var(--column)) / 2)); -webkit-app-region: drag; }
 .conversation-toolbar > div:first-child { min-width: 0; display: flex; align-items: center; gap: 8px; justify-self: start; }
 .conversation-toolbar strong { overflow: hidden; font-size: var(--text-heading); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.conversation-actions { margin-right: -8px; }
+.conversation-actions { align-items: center; margin-right: -8px; }
+.interface-zoom { padding: 4px; border: 0; border-radius: var(--r-s); color: var(--muted); background-color: transparent; cursor: pointer; font-size: var(--text-sm); font-variant-numeric: tabular-nums; -webkit-app-region: no-drag; }
+.interface-zoom:hover { background-color: var(--soft); }
 .conversation-toolbar small { color: var(--muted); font-size: var(--font-small); }
 .conversation-toolbar > div:last-child { display: flex; gap: 4px; justify-self: end; }
 .conversation-title { min-width: 0; display: flex; align-items: baseline; justify-content: flex-start; gap: 8px; }
 .conversation-toolbar button { display: grid; place-items: center; padding: 8px; border: 0; border-radius: var(--r-s); background: transparent; color: var(--muted); -webkit-app-region: no-drag; }
 .conversation-toolbar button:hover { background: var(--soft); }
 .conversation-scroll { min-height: 0; overflow: auto; padding: 12px max(24px, calc((100% - var(--column)) / 2)) 24px; }
-.conversation-scroll.welcome-scroll { padding: 0; overflow: hidden; }
+.conversation-scroll.welcome-scroll { padding: 0; }
 .ocean-welcome { position: relative; min-height: 100%; display: grid; grid-template-columns: minmax(0, 680px); place-content: center; gap: 14px; overflow: hidden; padding: clamp(42px, 9vh, 96px) clamp(32px, 8vw, 110px) clamp(72px, 13vh, 132px); background: var(--paper); }
 .ocean-welcome-greeting { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 0 0 12px; }
 .ocean-welcome-greeting img { width: 44px; height: 44px; display: block; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 12%)); }
 .ocean-welcome-greeting img.dark, .theme-dark .ocean-welcome-greeting img.light { display: none; }
 .theme-dark .ocean-welcome-greeting img.dark { display: block; }
-.ocean-welcome-question { margin: 0; color: var(--ink); font-size: 24px; font-weight: 500; line-height: 30px; }
+.ocean-welcome-question { margin: 0; color: var(--ink); font-size: 24px; font-weight: 500; line-height: 1.25; }
 .welcome-entry-points { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .welcome-entry-point { min-width: 0; min-height: 96px; display: grid; align-content: space-between; justify-items: start; gap: 14px; padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: 14px; color: var(--ink); background: var(--card); font-size: var(--text-ui); text-align: left; }
 .welcome-entry-point span { font-size: inherit; font-weight: 500; line-height: 1.4; }
@@ -631,7 +633,12 @@ button, input, textarea, select { transition: border-color 150ms ease, backgroun
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (max-width: 1120px) { .ocean-shell { --sidebar: 224px; --conversation-min: 420px; --workbench-default: clamp(300px, 34vw, 640px); } }
-@media (max-width: 880px) { .ocean-shell { grid-template-columns: 210px minmax(0, 1fr); } .ocean-shell.welcome-mode { grid-template-columns: 210px minmax(0, 1fr); } .result-workbench, .spatial-workbench { position: fixed; z-index: 20; inset: 0 0 0 210px; margin: 8px; } .workbench-resizer { display: none; } .ocean-welcome { padding-inline: 42px; } }
+@media (max-width: 880px) {
+  /* Page zoom reduces the CSS viewport. Keep the conversation and its zoom control accessible beside the map. */
+  .ocean-shell { --sidebar: clamp(124px, 19vw, 168px); --conversation-min: 42vw; --workbench-default: 34vw; }
+  .conversation-toolbar { padding-inline: 12px; }
+  .ocean-welcome { padding-inline: 24px; }
+}
 @media (max-width: 620px) { .working-stream-header small { display: none; } }
 @media (max-height: 720px) { .spatial-workbench-body.with-figure:not(.figure-only) { grid-template-rows: minmax(82px, var(--spatial-map-share, 30%)) 7px minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
@@ -764,3 +771,13 @@ button, input, textarea, select { transition: border-color 150ms ease, backgroun
 .data-table-scroll table {border-collapse: separate; border-spacing: 0; font-size: var(--text-sm); width: 100%;}
 .data-table-scroll th, .data-table-scroll td {padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line); white-space: pre-wrap; min-width: 100px;}
 .data-table-scroll th {position: sticky; top: 0; background: var(--paper); font-weight: 600;}
+
+.answer-review { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+.answer-review label { display: block; margin-bottom: 7px; font-size: var(--text-ui); font-weight: 600; color: var(--ink); }
+.answer-review label span { color: var(--faint); font-weight: 400; font-size: var(--text-sm); }
+.answer-review textarea { display: block; width: 100%; min-height: 65px; padding: 10px 12px; background: var(--card); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--r-m); font-size: var(--text-ui); line-height: 1.5; resize: vertical; }
+.answer-review textarea::placeholder { color: var(--faint); }
+.answer-review-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.answer-review-actions small { color: var(--muted); font-size: var(--text-xs); }
+.answer-review-actions button { flex: none; padding: 5px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-s); background: var(--card); color: var(--ink); font-size: var(--text-sm); }
+.answer-review-actions button:hover:enabled { background: var(--soft); }

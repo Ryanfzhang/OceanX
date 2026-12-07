@@ -56,6 +56,8 @@ from oceanx.backend.store import (
     RequestRecord,
     RequestStore,
     RequestStoreError,
+    ResearchTaskRecord,
+    TaskTranscriptItem,
     TaskNotFound,
     TaskRevisionConflict,
     TaskWorkflowState,
@@ -91,6 +93,8 @@ from oceanx.protocol.v2.models import (
     DisclosurePolicySetRequest,
     DisclosurePolicySummary,
     ResearchLibraryGetRequest,
+    AnswerFeedbackGetRequest,
+    AnswerFeedbackSaveRequest,
     ResearchLibraryMarkRequest,
     ResearchLibraryUpdateRequest,
     DisclosurePolicyUpdatedEvent,
@@ -713,7 +717,8 @@ class OceanRequestRouter:
         if isinstance(request, ResearchLibraryUpdateRequest):
             self._start_library_update(client, request)
             return
-        if isinstance(request, (ResearchLibraryGetRequest, ResearchLibraryMarkRequest)):
+        if isinstance(request, (ResearchLibraryGetRequest, ResearchLibraryMarkRequest,
+                                AnswerFeedbackGetRequest, AnswerFeedbackSaveRequest)):
             await self._research_library(client, request)
             return
         if isinstance(request, DisclosurePolicyGetRequest):
@@ -1479,7 +1484,6 @@ class OceanRequestRouter:
         """Keep a short record of each task answered without a research tree, as the single agent
         answers (memory.TASK_RECORD): its first question, its last answer and whether it is done. The
         figure checks learn from what such tasks drew."""
-        from oceanx.research.memory import TASK_RECORD, write_task_record
         records = []
         for task in self.store.list_research_tasks(
                 workspace_id=workspace_id, include_archived=True, limit=500):
@@ -1490,20 +1494,28 @@ class OceanRequestRouter:
                 transcript = self.store.task_snapshot(task_id=task.task_id, transcript_limit=500).transcript
             except Exception:  # noqa: BLE001 - a broken task must not block upkeep
                 continue
-            asked = [item for item in transcript if item.role == "user" and item.text.strip()]
-            answers = [item for item in transcript
-                       if item.role == "assistant" and item.text.strip() and not item.interrupted]
-            if not asked:
-                continue
-            folder.mkdir(parents=True, exist_ok=True)
-            write_task_record(folder / TASK_RECORD, question=asked[0].text,
-                              answer=answers[-1].text if answers else "",
-                              finished=bool(answers) and task.active_request_id is None,
-                              started_at=asked[0].created_at,
-                              finished_at=answers[-1].created_at if answers else None,
-                              requests=len({item.request_id for item in asked}))
-            records.append(folder / TASK_RECORD)
+            record = self._write_request_record(task, folder, transcript)
+            if record:
+                records.append(record)
         return records
+
+    @staticmethod
+    def _write_request_record(task: ResearchTaskRecord, folder: Path,
+                              transcript: tuple[TaskTranscriptItem, ...]) -> Path | None:
+        from oceanx.research.memory import TASK_RECORD, write_task_record
+        asked = [item for item in transcript if item.role == "user" and item.text.strip()]
+        answers = [item for item in transcript
+                   if item.role == "assistant" and item.text.strip() and not item.interrupted]
+        if not asked:
+            return None
+        folder.mkdir(parents=True, exist_ok=True)
+        write_task_record(folder / TASK_RECORD, question=asked[0].text,
+                          answer=answers[-1].text if answers else "",
+                          finished=bool(answers) and task.active_request_id is None,
+                          started_at=asked[0].created_at,
+                          finished_at=answers[-1].created_at if answers else None,
+                          requests=len({item.request_id for item in asked}))
+        return folder / TASK_RECORD
 
     def _update_library(self, workspace_id: str, *, review: bool, wait: bool = True) -> dict | None:
         """Bring records and call counts up to date; with ``review`` the meta-agent also
@@ -1613,6 +1625,40 @@ class OceanRequestRouter:
         self._library_updates.add(task)
         task.add_done_callback(self._library_updates.discard)
 
+    def _answer_feedback(self, request: AnswerFeedbackGetRequest | AnswerFeedbackSaveRequest) -> dict:
+        from oceanx.research.memory import TASK_RECORD, task_key
+
+        project = self._project_research()
+        payload = request.payload
+        task = self._task_in_workspace(payload.task_id, request)
+        folder = self.task_workspace_projector.ensure_task_root(task.task_id) / "agents" / "coordinator"
+        tree = folder / "research_tree.sqlite3"
+        tree_key = task_key(tree)
+        has_tree = tree.is_file() or (project.memory.digests / f"{tree_key}.json").is_file()
+        key = tree_key if has_tree else task_key(folder / TASK_RECORD)
+        if isinstance(request, AnswerFeedbackGetRequest):
+            entry = project.reviews.read(key).get("answer_feedback", {}).get(payload.answer_id, {})
+            return {"text": entry.get("text", "")}
+
+        snapshot = self.store.task_snapshot(task_id=task.task_id, transcript_limit=500)
+        transcript = snapshot.transcript
+        item = next((item for item in reversed(transcript) if item.role in ("assistant", "user", "system")), None)
+        if (snapshot.task.active_request_id or (snapshot.workflow and snapshot.workflow.state != "completed")
+                or not item or item.item_id != payload.answer_id or item.role != "assistant"
+                or item.interrupted or not item.text.strip()):
+            raise ValueError("The answer has changed. Reopen the completed task to review it.")
+        question = next((q.text for q in reversed(transcript) if q.role == "user" and
+                         (item.request_id is None or q.request_id == item.request_id)), "")
+        question = question.partition("[Task-owned immutable sources available to this turn.")[0].strip()
+        if tree.is_file():
+            project.memory.digest(tree)
+        elif not has_tree:
+            record = self._write_request_record(task, folder, transcript)
+            if record:
+                project.memory.record_requests([record])
+        saved = project.reviews.save_feedback(key, item.item_id, question, payload.text, payload.previous)
+        return {"text": saved}
+
     async def _research_library(self, client: BackendClient, request: RequestEnvelope) -> None:
         """The project's lessons and tools: look at them, update them now, or mark one right
         or wrong."""
@@ -1626,7 +1672,10 @@ class OceanRequestRouter:
             elif isinstance(request, ResearchLibraryUpdateRequest):
                 result["update"] = await run(
                     self._update_library, self._workspace_id(request), review=payload.review)
-            result["library"] = await run(project.overview)
+            if isinstance(request, (AnswerFeedbackGetRequest, AnswerFeedbackSaveRequest)):
+                result = await run(self._answer_feedback, request)
+            else:
+                result["library"] = await run(project.overview)
         except (ValueError, RequestStoreError, OSError) as exc:
             await self._fail_request(client, request, code="invalid_request", message=str(exc),
                                      recoverable=True, details={})

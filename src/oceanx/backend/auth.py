@@ -59,6 +59,8 @@ REQUEST_CAPABILITIES = {
     "disclosure.policy.set": "workspace.write",
     "research.library.get": "workspace.read",
     "research.library.update": "workspace.write",
+    "research.library.feedback.get": "workspace.read",
+    "research.library.feedback.save": "workspace.write",
     "research.library.mark": "workspace.write",
     "system.shutdown": "system.shutdown",
 }

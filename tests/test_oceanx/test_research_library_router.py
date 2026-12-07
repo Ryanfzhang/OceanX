@@ -43,7 +43,7 @@ class _Recorder:
 async def _open_project(host: OceanBackendHost, tmp_path: Path, workspace_id: str):
     """A desktop client with one open project."""
     workspace = tmp_path / "workspace"
-    workspace.mkdir()
+    workspace.mkdir(exist_ok=True)
     recorder = _Recorder()
     client = BackendClient(transport="stdio", expected_client_kind="desktop", sender=recorder.send)
     await host.event_bus.register(client)
@@ -294,5 +294,63 @@ async def test_a_research_task_records_the_library_it_ran_with(tmp_path: Path, m
         assert (digest["lessons_shown"], digest["lessons_cited"]) == (["L001"], ["L001"])
         assert (digest["tools_mounted"], digest["tool_calls"]) == (mounted, {"weighted_mean": 2})
         assert digest["policy_versions"][-1] == tree.policy_version
+    finally:
+        await host.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("research_tree", [True, False])
+async def test_optional_answer_feedback_uses_the_projects_reviews(tmp_path: Path, research_tree):
+    import json
+    from typer.testing import CliRunner
+    from oceanx.research.cli import research_app
+    from oceanx.research.memory import TASK_RECORD, task_key
+    from tests.test_oceanx.test_research_referee import finished_task
+
+    host = OceanBackendHost(tmp_path / "workspace" / ".oceanx", write_frame=lambda _frame: None)
+    try:
+        client, recorder, context = await _open_project(host, tmp_path, "ws_feedback")
+
+        async def call(name, kind, payload):
+            await host.router.handle_payload(client, {"protocol_version": 2, "request_id": name,
+                "type": kind, "context": context, "payload": payload})
+
+        await call("req_task", "task.create", {"title": "Cold wake"})
+        task_id = recorder.result("req_task")["task"]["task_id"]
+        folder = host.task_workspace_projector.ensure_task_root(task_id)
+        project = host.router._project_research()
+        source = (finished_task(folder.parent, folder.name).store.path if research_tree else
+                  folder / "agents" / "coordinator" / TASK_RECORD)
+        key = task_key(source)
+        for role, message in (("user", "What caused the cooling?"), ("assistant", "It followed the storm track.")):
+            host.store.append_task_transcript_item(task_id=task_id, item_id=role,
+                request_id="req_analysis", role=role, text=message)
+        payload = {"task_id": task_id, "answer_id": "assistant"}
+        get, save = "research.library.feedback.get", "research.library.feedback.save"
+        await call("req_empty", get, payload)
+        assert recorder.result("req_empty") == {"text": ""}
+        assert not project.reviews.read(key)
+        note = "Compare the observed profiles before assigning a mechanism."
+        await call("req_save", save, {**payload, "previous": "", "text": note})
+        assert recorder.result("req_save") == {"text": note}
+        if research_tree:
+            digest = project.memory.load_digests()[0]
+            skill = next(iter(project.lessons.regions()))
+            assert note in project.lessons.review_prompt(skill, [digest])[0]
+        project.reviews.record(key, [{"aspect": "depth", "text": "Estimate uplift.", "general": True}],
+                               reviewer="independent reviewer")
+        await call("req_get", get, payload)
+        assert recorder.result("req_get") == {"text": note}
+        await call("req_stale", save, {**payload, "previous": "", "text": "Outdated edit"})
+        assert "has changed" in recorder.failure("req_stale").error.message
+        await call("req_edit", save, {**payload, "previous": note, "text": "Compare matched profiles."})
+        assert recorder.result("req_edit") == {"text": "Compare matched profiles."}
+        shown = CliRunner().invoke(research_app, ["review", "--project", str(tmp_path / "workspace"),
+                                                  "--task", key, "--show"])
+        assert shown.exit_code == 0
+        review = json.loads(shown.output)
+        assert review["reviewer"] == "independent reviewer"
+        assert review["notes"][0]["text"] == "Estimate uplift."
+        assert review["answer_feedback"]["assistant"]["text"] == "Compare matched profiles."
     finally:
         await host.close()

@@ -81,7 +81,13 @@ export type BackendFrame =
   | {kind: 'diagnostic'; message: string; source?: 'backend_log' | 'runtime'}
   | {kind: 'exit'; code: number | null};
 
+export type DesktopZoom = {
+  getZoomFactor: () => number;
+  setZoomFactor: (factor: number) => void;
+};
+
 export type OceanDesktopBridge = {
+  zoom?: DesktopZoom;
   chooseWorkspace(): Promise<string | null>;
   listProjects(): Promise<DesktopProjectEntry[]>;
   forgetProject(projectPath: string): Promise<DesktopProjectEntry[]>;

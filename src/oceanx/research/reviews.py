@@ -45,12 +45,13 @@ Layout under ``<project>/.oceanx/research/reviews/``::
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
 from oceanx.research.memory import ResearchMemory
 from oceanx.research.referee import FIGURES, Referee, check_notes, note_lines, question_key
-from oceanx.research.tree_store import atomic_write_text
+from oceanx.research.tree_store import atomic_write_text, locked_file
 
 REVIEW_SCHEMA = "oceanx-answer-review/v1"
 OUTLINE_SCHEMA = "oceanx-critic-outline/v1"
@@ -69,8 +70,11 @@ result. Use only the question and the description of its data."""
 def review_lines(review: dict) -> list[str]:
     """One review as the meta-agent sees it in a task record."""
     notes = review.get("notes") or []
-    return [f"Reviewer's notes on the final answer ({len(notes)}, by {review.get('reviewer') or 'a reviewer'}):",
-            *note_lines(notes)]
+    lines = [f"Reviewer's notes on the final answer ({len(notes)}, by {review.get('reviewer') or 'a reviewer'}):",
+            *note_lines(notes)] if notes else []
+    for entry in (review.get("answer_feedback") or {}).values():
+        lines.append(f"Reviewer's notes on the final answer (desktop user, question: {entry['question']}): {entry['text']}")
+    return lines
 
 
 class Reviews:
@@ -96,8 +100,10 @@ class Reviews:
         found = {}
         for key, review in self._kept(self.root, REVIEW_SCHEMA, "task_key").items():
             notes = [note for note in review.get("notes") or [] if note.get("aspect") != FIGURES]
-            if notes:
-                found[key] = {**review, "notes": notes}
+            feedback = review.get("answer_feedback") or {}
+            if notes or feedback:
+                stamps = [review["noted_at"], *(entry["noted_at"] for entry in feedback.values())]
+                found[key] = {**review, "notes": notes, "noted_at": max(stamps)}
         return found
 
     def figure_notes(self) -> list[dict]:
@@ -130,8 +136,39 @@ class Reviews:
             raise ValueError("A review is written by a person or a model.")
         review = {"schema": REVIEW_SCHEMA, "task_key": task_key, "reviewer": reviewer.strip(), "by": by,
                   "noted_at": datetime.now(UTC).isoformat(), "notes": check_notes(notes)}
-        atomic_write_text(self.root / f"{task_key}.json", json.dumps(review, ensure_ascii=False, indent=1))
+        path = self.root / f"{task_key}.json"
+        with locked_file(path):
+            feedback = self.read(task_key).get("answer_feedback")
+            if feedback:
+                review["answer_feedback"] = feedback
+            atomic_write_text(path, json.dumps(review, ensure_ascii=False, indent=1))
         return review
+
+    def read(self, task_key: str) -> dict:
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", task_key):
+            raise ValueError("Invalid task key.")
+        path = self.root / f"{task_key}.json"
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+    def save_feedback(self, task_key: str, answer_id: str, question: str, text: str, previous: str) -> str:
+        self._finished(task_key)
+        text = text.strip()
+        if not 1 <= len(text) <= 2000:
+            raise ValueError("Write between 1 and 2,000 characters of feedback.")
+        path = self.root / f"{task_key}.json"
+        with locked_file(path):
+            now = datetime.now(UTC).isoformat()
+            review = self.read(task_key) or {"schema": REVIEW_SCHEMA, "task_key": task_key,
+                    "reviewer": "desktop user", "by": "person", "noted_at": now, "notes": []}
+            feedback = review.setdefault("answer_feedback", {})
+            current = feedback.get(answer_id, {}).get("text", "")
+            if text == current:
+                return current
+            if current != previous:
+                raise ValueError("Feedback has changed. Reopen the task to load the saved version.")
+            feedback[answer_id] = {"question": question, "text": text, "noted_at": now}
+            atomic_write_text(path, json.dumps(review, ensure_ascii=False, indent=1))
+        return text
 
     def critic_brief(self, task_key: str) -> str:
         """All a critic is given to write the outline for the question of one finished task: the

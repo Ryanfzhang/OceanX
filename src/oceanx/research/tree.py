@@ -7,9 +7,7 @@ review logs.
 from __future__ import annotations
 
 import json
-import os
 import re
-from contextlib import contextmanager
 from pathlib import Path
 
 from oceanx.research.tree_store import (
@@ -19,6 +17,7 @@ from oceanx.research.tree_store import (
     TreeStore,
     atomic_write_text,
     events_for_changes,
+    locked_file,
 )
 
 SCHEMA = "oceanx-research-tree/v4"
@@ -500,30 +499,6 @@ def projection(
     return view
 
 
-@contextmanager
-def _locked(path: Path):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.with_suffix(".lock").open("a+b") as lock:
-        if os.name == "nt":
-            import msvcrt
-            if lock.seek(0, os.SEEK_END) == 0:
-                lock.write(b"\0")
-                lock.flush()
-            lock.seek(0)
-            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            if os.name == "nt":
-                lock.seek(0)
-                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(lock, fcntl.LOCK_UN)
-
-
 class ResearchTree:
     """Task research tree: SQLite-canonical, with a derived JSON export.
 
@@ -581,12 +556,12 @@ class ResearchTree:
         return before, after, created, changed
 
     def read(self, *, include_history: bool = False) -> dict:
-        with _locked(self.path):
+        with locked_file(self.path):
             return projection(self._read(), include_history=include_history)
 
     def update(self, changes: list[dict], *, include_history: bool = False) -> dict:
         """Atomically apply one Coordinator decision batch."""
-        with _locked(self.path):
+        with locked_file(self.path):
             _, after, created, changed = self._mutate(changes)
             if not changes:
                 return projection(after, include_history=include_history)
@@ -617,7 +592,7 @@ class ResearchTree:
             raise ValueError("attach_result requires the responsible Agent key.")
         if not report_path:
             raise ValueError("attach_result requires the report path.")
-        with _locked(self.path):
+        with locked_file(self.path):
             tree = self._read()
             found = nodes(tree)
             if node_id not in found:
@@ -656,7 +631,7 @@ class ResearchTree:
             render_full,
             render_results,
         )
-        with _locked(self.path):
+        with locked_file(self.path):
             before, after, created, changed = self._mutate(changes)
             gap = last_seen_revision is None or last_seen_revision != before.get("revision")
             if results:
@@ -669,22 +644,22 @@ class ResearchTree:
 
     def label(self, node_id: str, label: str, *, labeler: str, note: str | None = None,
               source: str = "human") -> None:
-        with _locked(self.path):
+        with locked_file(self.path):
             if node_id not in self._read()["nodes"]:
                 raise ValueError(f"Unknown research node: {node_id}.")
             self.store.add_label(node_id, label, labeler=labeler, note=note, source=source)
 
     def document(self) -> dict:
-        with _locked(self.path):
+        with locked_file(self.path):
             return self._read()
 
     def has_node(self, node_id: str) -> bool:
-        with _locked(self.path):
+        with locked_file(self.path):
             return node_id in self._read()["nodes"]
 
     def record_delegation(self, delegation) -> None:
         """Log a Coordinator delegation; the tree document itself is unchanged."""
-        with _locked(self.path):
+        with locked_file(self.path):
             tree = self._read()
             if delegation.node_id not in tree["nodes"]:
                 raise ValueError(f"Unknown research node: {delegation.node_id}.")

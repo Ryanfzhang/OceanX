@@ -180,6 +180,15 @@ class ResearchLibraryMarkPayload(StrictModel):
     verdict: Literal["right", "wrong"]
 
 
+class AnswerFeedbackGetPayload(TaskIdPayload):
+    answer_id: str = Field(min_length=1, max_length=256)
+
+
+class AnswerFeedbackSavePayload(AnswerFeedbackGetPayload):
+    text: str = Field(min_length=1, max_length=2000)
+    previous: str = Field(max_length=2000)
+
+
 class RequestStatusGetPayload(StrictModel):
     target_request_id: str = Field(min_length=1, max_length=128)
 
@@ -613,6 +622,18 @@ class ResearchLibraryMarkRequest(RequestBase):
     context: RequestContext
 
 
+class AnswerFeedbackGetRequest(RequestBase):
+    type: Literal["research.library.feedback.get"]
+    payload: AnswerFeedbackGetPayload
+    context: RequestContext
+
+
+class AnswerFeedbackSaveRequest(RequestBase):
+    type: Literal["research.library.feedback.save"]
+    payload: AnswerFeedbackSavePayload
+    context: RequestContext
+
+
 class DisclosurePolicyGetRequest(RequestBase):
     type: Literal["disclosure.policy.get"]
     payload: EmptyPayload
@@ -665,6 +686,8 @@ RequestEnvelope = Annotated[
         ResearchLibraryGetRequest,
         ResearchLibraryUpdateRequest,
         ResearchLibraryMarkRequest,
+        AnswerFeedbackGetRequest,
+        AnswerFeedbackSaveRequest,
     ],
     Field(discriminator="type"),
 ]

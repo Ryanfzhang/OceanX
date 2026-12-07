@@ -10,6 +10,8 @@ import type {DeliveryManifest, ResearchTask, TaskOutput, TaskResultRecord, TeamS
 import {useUiLanguage} from '../i18n.js';
 import {currentStep, stepLabel, type RequestActivity} from '../request-activity.js';
 import {AgentCollaborationCanvas, timerClock} from './AgentCollaborationCanvas.js';
+import {AnswerReviewBox} from './AnswerReviewBox.js';
+import type {LibraryRequest} from './dialogs/ResearchLibraryDialog.js';
 import {InteractionDrawer} from './InteractionDrawer.js';
 
 function text(item: TranscriptItem): string {
@@ -455,7 +457,9 @@ export function ConversationTranscript({
   onOpenTaskResultFile = () => undefined,
   onOpenReport = () => undefined,
   thumbnails = {},
+  onReviewRequest,
 }: {
+  onReviewRequest?: LibraryRequest;
   loading: boolean;
   transcript: TranscriptItem[];
   streaming: string;
@@ -638,6 +642,10 @@ export function ConversationTranscript({
               </button>)}
             </div>
           </details> : null}
+          {onReviewRequest && task && !activeRequestId && !task.active_request_id && group === groups.at(-1)
+            && (!task.workflow || task.workflow.state === 'completed') && group.finalItem.role === 'assistant' && !group.finalItem.interrupted && final.trim()
+            ? <AnswerReviewBox key={task.task_id + group.finalItem.item_id} taskId={task.task_id}
+                answerId={group.finalItem.item_id} request={onReviewRequest} /> : null}
         </article> : null}
       </section>;
     })}

@@ -1,7 +1,13 @@
-import {contextBridge, ipcRenderer} from 'electron';
+import {contextBridge, ipcRenderer, webFrame} from 'electron';
 import type {BackendFrame, DesktopBackendLaunch, ModelProviderSetup, OceanDesktopBridge, StagedImageAttachment, WorkspaceSourceKind} from './shared/bridge.js';
 
 const bridge: OceanDesktopBridge = {
+  zoom: {
+    getZoomFactor: () => webFrame.getZoomFactor(),
+    setZoomFactor: (factor) => {
+      if (Number.isFinite(factor) && factor > 0) webFrame.setZoomFactor(factor);
+    },
+  },
   chooseWorkspace: () => ipcRenderer.invoke('ocean:choose-workspace'),
   listProjects: () => ipcRenderer.invoke('ocean:list-projects'),
   forgetProject: (projectPath: string) => ipcRenderer.invoke('ocean:forget-project', projectPath),

@@ -170,18 +170,27 @@ def mark(
 def review_answer(
     project: Path = typer.Option(..., "--project"),
     task: str = typer.Option(..., "--task", help="The task's key: the name of its digest file."),
-    notes: Path = typer.Option(..., "--notes", exists=True, dir_okay=False,
+    notes: Path | None = typer.Option(None, "--notes", exists=True, dir_okay=False,
                                help='JSON: {"notes": [{"aspect": "depth", "text": "...", "general": true}]}; '
                                     'a note on a delivered figure has the aspect "figures" and names it: '
                                     '"figure": "outputs/fig4.pdf"'),
-    reviewer: str = typer.Option(..., "--reviewer"),
+    reviewer: str | None = typer.Option(None, "--reviewer"),
+    show: bool = typer.Option(False, "--show", help="Print the saved review, including desktop feedback."),
     by_model: bool = typer.Option(False, "--by-model", help="The notes were written by a model, not a person."),
 ) -> None:
     """Record a reviewer's notes on one finished task: what its final answer lacks, gets wrong or
     overstates, and what reads wrongly in a figure it delivered. The next `consolidate --review`
     learns lessons from the first and figure checks from the second."""
     try:
-        kept = _project(project).reviews.record(task, json.loads(notes.read_text(encoding="utf-8")),
+        reviews = _project(project).reviews
+        if show:
+            if notes is not None or reviewer is not None or by_model:
+                raise ValueError("Use --show on its own to read a review.")
+            typer.echo(json.dumps(reviews.read(task), ensure_ascii=False, indent=2))
+            return
+        if notes is None or reviewer is None:
+            raise ValueError("Writing a review requires --notes and --reviewer.")
+        kept = reviews.record(task, json.loads(notes.read_text(encoding="utf-8")),
                                                 reviewer=reviewer, by="model" if by_model else "person")
     except ValueError as exc:  # also a notes file that is not JSON
         raise typer.BadParameter(str(exc)) from exc

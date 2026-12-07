@@ -9,6 +9,7 @@ import {DataWorkbench} from './components/DataWorkbench.js';
 import {NotebookWorkbench, type NotebookCell} from './components/NotebookWorkbench.js';
 import {OceanXWelcome} from './components/OceanXWelcome.js';
 import {SourceMenu} from './components/SourceMenu.js';
+import {InterfaceZoom} from './components/InterfaceZoom.js';
 import {ProjectTaskSidebar} from './components/ProjectTaskSidebar.js';
 import {ReportWorkbench} from './components/ReportWorkbench.js';
 import {ResultWorkbench} from './components/SpatialWorkbench.js';
@@ -1308,8 +1309,14 @@ export function App(): React.JSX.Element {
       onOpenLibrary={() => setLibraryOpen(true)}
     />
     <section className="conversation-pane">
-      <header className="conversation-toolbar">{activeTask ? <div className="conversation-title"><strong>{activeTask.title}</strong></div> : <span />}{activeTask ? <div className="conversation-actions"><button onClick={() => setDeleteCandidate({task: activeTask, projectPath: workspacePath ?? ''})} title={text('Delete task', '删除任务')}><Trash2 size={16} /></button></div> : <span />}</header>
-      <div className={`conversation-scroll${activeTask ? '' : ' welcome-scroll'}`}>{activeTask ? <ConversationTranscript loading={taskLoading} transcript={transcript} streaming={streaming} activeRequestId={activeRequestId} requestActivity={requestActivity} task={activeTask} workspacePath={workspacePath} outputs={outputs} manifests={manifests} taskResults={taskResults} team={team} teamSnapshots={teamSnapshots} pendingInteraction={pendingInteraction} interactionAnswer={interactionAnswer} onInteractionAnswer={setInteractionAnswer} onInteractionSubmit={answer} onOpenResult={openResult} onOpenTaskResult={openTaskResult} onOpenTaskResultFile={openTaskResultFile} onOpenReport={openExpertReport} thumbnails={thumbnails} /> : <OceanXWelcome projectName={projectName} hasProject={Boolean(workspacePath)} title={newTaskTitle} onTitle={setNewTaskTitle} onCreateTask={createTask} onChooseProject={() => void chooseProject()} pendingSources={welcomeSources.map((source) => source.name)} sourceBusy={sourceImporting} onAddSource={(kind) => void chooseSource(kind, true)} onRemoveSource={(index) => setWelcomeSources((current) => current.filter((_, position) => position !== index))} />}</div>
+      <header className="conversation-toolbar">
+        <div className="conversation-title">{activeTask && <strong>{activeTask.title}</strong>}</div>
+        <div className="conversation-actions">
+          {window.oceanDesktop.zoom && <InterfaceZoom zoom={window.oceanDesktop.zoom} />}
+          {activeTask && <button onClick={() => setDeleteCandidate({task: activeTask, projectPath: workspacePath ?? ''})} title={text('Delete task', '删除任务')}><Trash2 size={16} /></button>}
+        </div>
+      </header>
+      <div className={`conversation-scroll${activeTask ? '' : ' welcome-scroll'}`}>{activeTask ? <ConversationTranscript onReviewRequest={libraryRequest} loading={taskLoading} transcript={transcript} streaming={streaming} activeRequestId={activeRequestId} requestActivity={requestActivity} task={activeTask} workspacePath={workspacePath} outputs={outputs} manifests={manifests} taskResults={taskResults} team={team} teamSnapshots={teamSnapshots} pendingInteraction={pendingInteraction} interactionAnswer={interactionAnswer} onInteractionAnswer={setInteractionAnswer} onInteractionSubmit={answer} onOpenResult={openResult} onOpenTaskResult={openTaskResult} onOpenTaskResultFile={openTaskResultFile} onOpenReport={openExpertReport} thumbnails={thumbnails} /> : <OceanXWelcome projectName={projectName} hasProject={Boolean(workspacePath)} title={newTaskTitle} onTitle={setNewTaskTitle} onCreateTask={createTask} onChooseProject={() => void chooseProject()} pendingSources={welcomeSources.map((source) => source.name)} sourceBusy={sourceImporting} onAddSource={(kind) => void chooseSource(kind, true)} onRemoveSource={(index) => setWelcomeSources((current) => current.filter((_, position) => position !== index))} />}</div>
       {activeTask ? <div className="composer-wrap">
         {inlineStatus ? <div className="inline-status"><span>{inlineStatus}</span><button onClick={() => setInlineStatus(null)}><X size={14} /></button></div> : null}
         <div className="composer-stack">
