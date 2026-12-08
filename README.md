@@ -12,7 +12,7 @@ A satellite map shows where the surface cooled. To investigate why, OceanX can c
 
 ## How OceanX works
 
-[![OceanX architecture showing data sources, the desktop workspace, the Inner Research Loop and the Outer Evolution Loop](assets/oceanx-architecture.png)](assets/oceanx-architecture.png)
+[![OceanX study regions and datasets (a), coupled research and evolution loops (b), and interactive desktop workspace (c)](assets/oceanx-architecture.png)](assets/oceanx-architecture.png)
 
 **Analytical rigor · Inner Research Loop.** A single agent handles focused calculations, plotting and paper reproduction. For open questions, a Coordinator organizes the investigation into a [Research Tree](docs/native-task-architecture.md). Ocean, Statistics and Search Experts report findings, limitations and proposed follow-ups. Conflicting results can trigger new tests or a request for scientific review.
 
