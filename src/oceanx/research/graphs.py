@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import NotRequired
 
@@ -56,6 +57,7 @@ from oceanx.research.routing import (
     LONG_RUNS,
     PAPER_SKILL,
     REPRO_SPEC,
+    FIELD_MAP_RULE,
     ROUTINE_PLOT_POLICY,
     SINGLE_AGENT,
     SINGLE_AGENT_CALL_LIMIT,
@@ -888,6 +890,21 @@ async def build(config, role: str, *, run: AgentRun | None = None, middleware=No
     svc = services(config, role, run, model_profile=model_profile)
     c = config["configurable"]
     context_builder = OceanContextBuilder(store=host().store, paths=host().paths)
+    task_root = host().task_workspace_projector.ensure_task_root(c["task_id"])
+
+    def workspace_context():
+        return context_builder.build(
+            workspace_id=c["workspace_id"], provider_id=model_profile.provider, task_id=c["task_id"],
+            dataset_context_root=task_root / ".runtime" / "analysis-context").payload
+
+    if role == SINGLE_AGENT:
+        # A bound directory is not part of every conversation. Use the same disclosure
+        # policy as the team, but inspect and disclose sources only on a tool request.
+        async def task_context():
+            await _describe_task_data(c)
+            return workspace_context()
+
+        svc = replace(svc, task_context=task_context)
     research = research_mode(config)
     quick = role in QUICK_ROLES
     composition = await (
@@ -899,7 +916,6 @@ async def build(config, role: str, *, run: AgentRun | None = None, middleware=No
     )
     prompt = composition.system_prompt
     tool_registry = composition.profile.tool_registry
-    task_root = host().task_workspace_projector.ensure_task_root(c["task_id"])
     work_root = (host().task_workspace_projector.expert_session_root(c["task_id"], run.thread_id)
                  if run else task_root / "agents" / "coordinator")
     work_root.mkdir(parents=True, exist_ok=True)
@@ -961,8 +977,13 @@ async def build(config, role: str, *, run: AgentRun | None = None, middleware=No
                    + "Use supplied absolute data/result paths with native file tools or execute. "
                    "Source data and other agents' evidence are read-only; your working directory is writable.")
         if not static:
-            prompt += ("\n" + figure_reading_rule("the Result API reference path above")
-                       + " " + DRAFT_RULE + "\n" + figure_call_skeleton())
+            if role == SINGLE_AGENT and not papers:
+                prompt += ("\n" + FIELD_MAP_RULE + "\nFor figures outside that shortcut only: "
+                           + figure_reading_rule("the Result API reference path above")
+                           + "\n" + figure_call_skeleton())
+            else:
+                prompt += ("\n" + figure_reading_rule("the Result API reference path above")
+                           + " " + DRAFT_RULE + "\n" + figure_call_skeleton())
         if quick:
             prompt += ("\nocean_expert_run_code keeps Python variables for this request, so prefer it for "
                        "array analysis of saved results or small data; use execute for shell work and for "
@@ -1037,21 +1058,32 @@ async def build(config, role: str, *, run: AgentRun | None = None, middleware=No
                    "and keep it current as evidence changes. Begin with a short ## Summary. Do not defer "
                    "the report until the end, repeat it, or announce its path in chat.\n")
         prompt += _call_budget_sentence()
-    if role in DATA_EXPERT_ROLES or quick:
-        await _describe_task_data(c)
-    context = context_builder.build(
-        workspace_id=c["workspace_id"], provider_id=svc.provider_id, task_id=c["task_id"],
-        dataset_context_root=task_root / ".runtime" / "analysis-context")
-    prompt += ("\nA source with inspection ready lists its checked variables, dimensions, units "
-               "and time ranges; reuse them rather than re-inspecting the files."
-               "\nDataset and workspace context:\n"
-               + json.dumps(context.payload, ensure_ascii=False))
+    if role == SINGLE_AGENT:
+        prompt += ("\nFor requests that need project inputs, call ocean_resources with no arguments "
+                   "to get task sources, their paths and checked metadata. Skip this for general Q&A.")
+    else:
+        if role in DATA_EXPERT_ROLES or role == HELPER:
+            await _describe_task_data(c)
+        prompt += ("\nA source with inspection ready lists its checked variables, dimensions, units "
+                   "and time ranges; reuse them rather than re-inspecting the files."
+                   "\nDataset and workspace context:\n"
+                   + json.dumps(workspace_context(), ensure_ascii=False))
     if not discussion and svc.wiki is not None:
         # The project wiki's pages that match the request (wiki.py); /wiki/ holds them read-only.
         prompt += svc.wiki.context(c.get("original_question", ""))
     if role == "coordinator" and research and WRITING_SKILL in learned:
         prompt += "\n" + FINAL_ANSWER_SKILL_RULE
     prompt += suffix
+    if role == SINGLE_AGENT and not papers and not static and svc.expert_code_execution is not None:
+        from oceanx.research.quick_map import SurfaceMapTool
+        tool_registry.register(SurfaceMapTool(svc))
+        prompt += """
+For a standalone full-domain surface map of one variable for one day, month or year (annual mean),
+call plot_surface_map FIRST and alone. It includes source discovery, plotting and verification,
+so skip ocean_resources, skills, file searches and Python for this case. After success, check
+the preview once and answer with the returned binding. Do not publish another version for styling.
+Use normal analysis if unsupported.
+This never applies to a paper, a custom analysis or an open research question."""
 
     filesystem_tools = (
         ["ls", "glob", "grep", "read_file"]

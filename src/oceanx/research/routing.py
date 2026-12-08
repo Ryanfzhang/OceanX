@@ -70,7 +70,8 @@ to support the conclusion. A requested map, dataset or method can be part of
 that investigation. Also hand over explicit requests for deep research.
 
 Handle the following yourself when they are the entire task:
-- basic Q&A
+- basic Q&A, including everyday questions, definitions and current information lookups.
+  A location or time in a factual lookup does not make it an open scientific investigation.
 - a prescribed calculation, plot, map or file transformation
 - reproducing a paper, testing its findings or applying its method, including to different data or periods
 
@@ -99,15 +100,38 @@ one turn, and up to {MAX_HELPERS} helpers work at once. Do short or dependent wo
 nothing, so make each part complete: what to do, the data and files to use (full paths) and what to return.
 """
 
+FIELD_MAP_RULE = """For a standalone map of one continuous field on a regular lon/lat grid,
+use this complete shortcut directly, without opening the full API or figure design skill:
+from oceanx.scientific_view import save_field_map
+print(save_field_map(field, "map.nc", x="lon", y="lat", title=title, units=units, spacing="adaptive"))
+Pass a 2-D xarray DataArray after selecting the requested time and depth. Substitute the actual
+1-D coordinate names and a descriptive filename. Mask invalid cells as NaN before calling.
+Use the default palette and adaptive bands unless the user specifies a scale. The helper
+chooses bands from the data before plotting, retaining zeros and the full value range.
+The map file contains the data. This call saves it, verifies coordinates, mask and values by
+reading it back, and returns the preview path, range and valid count. Print the selected time
+and depth in the same run, open that preview once and deliver. No separate file inspection.
+This shortcut never applies to research, paper reproduction, verification or method transfer."""
+
 ROUTINE_PLOT_POLICY = """
-# Standalone plots
-Only when the entire request is a routine plot, batch independent file and metadata checks.
+# Standalone plots and simple data requests
+Only for a prescribed plot, lookup, subset or simple statistic, use the shortest verified path.
 Never apply this shortcut to reproducing, testing or applying a paper, including a single panel
-or a method transferred to new data. Once the inputs are clear, aim for one run that slices the
-data, validates values and masks, saves any requested data and draws the figure from the same arrays.
-A trial figure is optional. Check font coverage once if needed. Inspect the saved figure and verify
-its values. Reuse the computed arrays for corrections. If the checks pass, deliver the plot with
-a short caption without rerunning the script.
+or a method transferred to new data. Exclude open research and mechanism questions.
+Use known paths and metadata from this conversation. If missing, call ocean_resources once.
+Batch any necessary discovery (matching filenames, coordinates, units) in one call. Use one
+ocean_expert_run_code call to select the requested slice, check actual coordinates, units and
+validity, compute the answer and save the requested output. Select a calendar day by its date,
+not a guessed midnight or nearest record. Retain valid zero values. Avoid intermediate files,
+extra statistics, progress narration, additional exports and helper agents for this work.
+For routine figures save the final figure directly. Skip drafts and cosmetic variants.
+Use one stable filename per requested figure, including corrections. Never clip data for a
+colour scale. In the drawing call, check the values, axes, labels and units, then print a
+short summary. Use that summary and one final preview to verify the result. Do not dump
+metadata or try alternative palettes after those checks pass. Rerun only for a specific
+error such as a missing layer, wrong scale or illegible labels; reuse the
+computed arrays and correct the same output. Once verified, answer immediately in one or two
+sentences with the requested value or figure binding. No extra tools after a successful check.
 """
 
 BOUNDED_WORK_POLICY = """\
@@ -123,7 +147,7 @@ you saved and correct errors before delivery.
 Do not add unrequested sensitivity tests, extra figures or statistics, or investigations beyond the requested
 objective. Checking and correcting the requested output is part of the task. State a
 remaining limitation in one sentence instead of investigating it.
-For every request, read only the variables, region, depth and period the work needs, sliced in the read itself;
+When a request needs data, read only the variables, region, depth and period the work needs, sliced in the read itself;
 never load a whole field or water column when a slice answers it. {long_runs} Reading every n-th time step is
 allowed when the timescale studied is much longer than the step, for example every fifth day of a daily record
 for monthly or longer timescales; say in the answer which steps you read.

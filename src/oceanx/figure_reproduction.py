@@ -227,6 +227,8 @@ def _render_spatial_map(dataset, spec):
             field,
             levels=levels,
             cmap=palette,
+            **({"norm": mpl.colors.BoundaryNorm(levels, palette.N, extend="both")}
+               if colorbar.get("discrete_colors") else {}),
             extend="both",
             antialiased=True,
         )

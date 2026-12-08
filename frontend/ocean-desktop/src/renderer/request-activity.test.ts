@@ -58,6 +58,16 @@ describe('request activity', () => {
     expect(stepLabel('stop_job', en)).toBe('Stopping a running command');
   });
 
+  it('labels a surface map in the live view and after reconnecting', () => {
+    const zh = (_: string, chinese: string) => chinese;
+    const activity = updateRequestActivity(null, {type: 'tool.call.started', request_id: 'r', payload: {
+      tool_call_id: 'plot', tool_name: 'plot_surface_map', input: {variable: 'salt', period: '2020-02'},
+    }}, 'r', zh);
+    expect(currentStep(activity, null, 'r', zh)).toBe('绘制海表分布图 · salt · 2020-02');
+    expect(currentStep(null, {request_id: 'r', state: 'working', activity: 'Mapping the surface field'}, 'r', zh))
+      .toBe('绘制海表分布图');
+  });
+
   it('names what each step acts on without code, file content or full paths', () => {
     const en = (english: string) => english;
     const zh = (_: string, chinese: string) => chinese;

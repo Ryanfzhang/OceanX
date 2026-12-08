@@ -159,19 +159,24 @@ def _parse_mcp_text(body: str) -> str:
     raise ValueError("Exa MCP response contained no text result")
 
 
+_RESULT_SEPARATOR = re.compile(r"\n---[ \t]*\n\s*(?=Title:)")
 _RESULT = re.compile(
-    r"(?:^|\n---\n)Title:\s*(?P<title>[^\n]+)\n"
+    r"Title:\s*(?P<title>[^\n]+)\n"
     r"URL:\s*(?P<url>[^\n]+)\n"
     r"Published:\s*(?P<published>[^\n]+)\n"
     r"Author:\s*(?P<author>[^\n]+)\n"
-    r"Highlights:\s*\n(?P<snippet>.*?)(?=\n---\nTitle:|\Z)",
+    r"Highlights:\s*\n(?P<snippet>.*)",
     flags=re.DOTALL,
 )
 
 
 def _parse_results(body: str, limit: int) -> list[WebSearchResult]:
     results: list[WebSearchResult] = []
-    for match in _RESULT.finditer(body):
+    # Exa may leave a blank line on either side of the Markdown separator.
+    for entry in _RESULT_SEPARATOR.split(body.replace("\r\n", "\n")):
+        match = _RESULT.match(entry.strip())
+        if not match:
+            continue
         url = match.group("url").strip()[:2_048]
         parsed = urlparse(url)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:

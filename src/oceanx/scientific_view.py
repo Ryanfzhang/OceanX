@@ -1278,7 +1278,8 @@ class ScientificFigure:
         self._register_saved_result(path, preview)
         return path
 
-    def _save_spatial_map(self, output: str | os.PathLike[str]) -> Path:
+    def _save_spatial_map(self, output: str | os.PathLike[str], *, preview_title: str = "",
+                          discrete_colors: bool = False) -> Path:
         """Persist one regular geographic field through the unified figure API."""
 
         import numpy as np
@@ -1361,6 +1362,7 @@ class ScientificFigure:
         ]
         spatial_payload = {
             "schema_version": "ocean-interactive-spatial/v2",
+            **({"title": preview_title} if preview_title else {}),
             "view_kind": "spatial_map",
             "features": validate_result_features(self.features),
             "dataset_file": path.name,
@@ -1375,6 +1377,7 @@ class ScientificFigure:
                 "label": panel.payload.get("display", {}).get("colorbar_label") or units,
                 "colormap": palette,
                 "levels": contour_levels,
+                **({"discrete_colors": True} if discrete_colors else {}),
             },
             "rendering": {
                 "kind": metadata.get("field_kind", "continuous"),
@@ -1485,4 +1488,71 @@ class ScientificFigure:
 
 
 
-__all__ = ["ScientificFigure", "ScientificPanel"]
+def save_field_map(
+    field: Any, output: str, *, x: str, y: str, title: str, units: str,
+    palette: str = "viridis", spacing: Literal["linear", "log", "adaptive"] = "linear",
+) -> dict[str, Any]:
+    """Save and check one decoded, already masked 2-D DataArray on a regular lon/lat grid.
+
+    The caller selects the time, depth, physical field and domain. No automatic
+    clipping, subsampling, imputation, unit conversion or nearest-date selection.
+    """
+    import numpy as np
+    import xarray as xr
+
+    if not isinstance(field, xr.DataArray) or field.ndim != 2 or x == y:
+        raise ValueError("Select one 2-D DataArray and distinct longitude/latitude coordinates")
+    lon, lat = field.coords[x], field.coords[y]
+    if lon.ndim != 1 or lat.ndim != 1 or lon.dims == lat.dims:
+        raise ValueError("Use independent 1-D longitude and latitude coordinates")
+    for coord in (lon, lat):
+        axis = np.asarray(coord.values, dtype=float)
+        diff = np.diff(axis)
+        if not (diff.size and np.isfinite(axis).all() and
+                (np.all(diff > 0) or np.all(diff < 0))):
+            raise ValueError(f"{coord.name} must be finite and strictly monotonic")
+    if np.any(np.abs(lat.values) > 90):
+        raise ValueError("Latitude must be in degrees between -90 and 90")
+    wrapped = (np.asarray(lon.values, dtype=float) + 180) % 360 - 180
+    if np.unique(wrapped).size != wrapped.size:
+        raise ValueError("Remove duplicate longitudes before mapping")
+    z = np.asarray(field.transpose(lat.dims[0], lon.dims[0]).values, dtype=float)
+    valid = np.isfinite(z)
+    if not valid.any():
+        raise ValueError("No valid cells in the requested slice")
+    values = z[valid]
+    low, high = float(values.min()), float(values.max())
+    levels: int | list[float] = 14
+    if spacing == "log":
+        if low <= 0:
+            raise ValueError("Log spacing requires positive values; use linear to retain valid zeros")
+        if high > low:
+            levels = np.geomspace(low, high, 15).tolist()
+    elif spacing == "adaptive":
+        # Keep zero and the full range. Only change the display bands for skewed fields.
+        if low >= 0 and high > 10 * float(np.median(values)):
+            levels = (low + (high - low) * np.linspace(0, 1, 15)**3).tolist()
+        spacing = "linear"
+    elif spacing != "linear":
+        raise ValueError("Use linear, log or adaptive spacing")
+    name = re.sub(r"[^A-Za-z0-9_]", "_", str(field.name or "field"))
+    if name[0].isdigit() or name in {"longitude", "latitude"}:
+        name = "value_" + name
+    fig = ScientificFigure(plot_kind="spatial_map", title=title)
+    panel = fig.panel(x=lon.values, y=lat.values, x_label="Longitude", y_label="Latitude")
+    panel.field2d(z, valid_mask=valid, variable=name, units=units, colorbar_label=units,
+                  palette=palette, levels=levels, color_scale=spacing)
+    path = fig._save_spatial_map(output, preview_title=title, discrete_colors=isinstance(levels, list))
+    # Spatial views store north first and normalize longitudes to [-180, 180).
+    rows, cols = np.argsort(lat.values)[::-1], np.argsort(wrapped)
+    with xr.open_dataset(path, engine="h5netcdf") as saved:
+        np.testing.assert_allclose(saved.longitude.values, wrapped[cols])
+        np.testing.assert_allclose(saved.latitude.values, lat.values[rows])
+        np.testing.assert_allclose(saved[name].values,
+                                   np.where(valid, z, np.nan)[np.ix_(rows, cols)], equal_nan=True)
+    return {"file": str(path), "preview": str(path.with_suffix(".preview.png")),
+            "valid_cells": int(values.size), "min": low, "max": high, "units": units,
+            "color_bands": "nonlinear" if isinstance(levels, list) else "linear", "verified": True}
+
+
+__all__ = ["ScientificFigure", "ScientificPanel", "save_field_map"]

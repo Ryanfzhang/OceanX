@@ -83,6 +83,7 @@ class OceanToolServices:
     # The project wiki: web_search lists its matching pages first, and what agents read is kept for
     # the writer that runs after the request (wiki.py).
     wiki: WikiAccess | None = None
+    task_context: Callable[[], Awaitable[dict[str, Any]]] | None = None
 
 
 @dataclass(frozen=True)
@@ -213,6 +214,9 @@ class OceanResourcesTool(_OceanTool):
         results_directory = str(service.task_results_root(self.services.task_id)) \
             if service is not None and self.services.task_id else None
         if arguments.artifact_ref is None:
+            if self.services.task_context is not None:
+                return self._json({**await self.services.task_context(),
+                                   "results_directory": results_directory})
             if self.services.agent_run_id:
                 return self._json({"results_directory": results_directory})
             if self.services.resource_access == "routing":

@@ -51,6 +51,9 @@ function shortened(value: unknown, length: number): string {
 /** What a step acts on: a file or folder name, a pattern, a search, a script or a command's start.
  * Never code, file content or output; a file path is cut to its last part. */
 export function stepTarget(toolName: string, input: Record<string, unknown>, text: UiText = english): string {
+  if (toolName === 'plot_surface_map') {
+    return [shortened(input.variable, 64), shortened(input.period, 10)].filter(Boolean).join(' · ');
+  }
   const path = input.file_path ?? input.path;
   if (toolName === 'read_file' && typeof path === 'string') {
     const figure = /\.figures\/page-(\d+)-figure-\d+\.jpg$/.exec(path);
@@ -77,12 +80,13 @@ export function stepTarget(toolName: string, input: Record<string, unknown>, tex
 // One label per step; whether it runs, finished or failed is shown beside it, not in the words.
 const INSPECTING: Label = ['Inspecting files', '查看文件'];
 const STEP_LABELS: Record<string, Label> = {
+  plot_surface_map: ['Mapping the surface field', '绘制海表分布图'],
   ocean_expert_run_code: ['Running analysis', '运行分析'],
   execute: ['Running a command', '运行命令'],
   // A command still running after 10 minutes goes on as a job (src/oceanx/command_jobs.py).
   check_job: ['Checking a running command', '查看运行中的命令'],
   stop_job: ['Stopping a running command', '停止运行中的命令'],
-  web_search: ['Searching the literature', '检索文献'],
+  web_search: ['Searching the web', '搜索网页'],
   jina_reader: ['Reading a source', '阅读资料'],
   read_file: ['Reading a file', '读取文件'],
   write_file: ['Writing a file', '写入文件'],
@@ -100,6 +104,7 @@ const REVIEWING: Label = ['Reviewing the result', '查看结果'];
 const AFTER_ERROR: Label = ['Adjusting after a tool error', '处理工具错误'];
 // What a task snapshot records, for the line after a refresh or reconnect.
 const WORKFLOW_LABELS: Record<string, Label> = {
+  'Mapping the surface field': STEP_LABELS.plot_surface_map!,
   'Expert running code': STEP_LABELS.ocean_expert_run_code!,
   'Expert interpreting the code result': REVIEWING,
   'Expert adjusting its method after a tool failure': AFTER_ERROR,

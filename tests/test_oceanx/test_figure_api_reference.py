@@ -14,10 +14,30 @@ from oceanx.figure_reference import EXAMPLES, LAYER_NOTES, PLOT_KINDS, figure_ap
 from oceanx.native_text import text_read
 from oceanx.research import graphs
 from oceanx.research.services import AgentRun
-from oceanx.scientific_view import ScientificFigure, ScientificPanel
+from oceanx.scientific_view import ScientificFigure, ScientificPanel, save_field_map
 from tests.test_oceanx.test_saved_data_index import _backend
 
 SKILL = Path(__file__).parents[2] / "src/oceanx/resources/skills/core/scientific-figure-design/SKILL.md"
+
+
+def test_single_field_map_preserves_the_slice_and_mask(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setenv("OCEAN_OUTPUT_DIR", str(tmp_path))
+    field = xr.DataArray([[0., np.nan], [2., 3.], [4., 5.]], dims=("lon", "lat"),
+                         coords={"lon": [240., 241., 242.], "lat": [8., 9.]}, name="x-field")
+    result = save_field_map(field, "map.nc", x="lon", y="lat", units="m", title="Daily height")
+    assert result["verified"] and result["valid_cells"] == 5 and result["min"] == 0
+    assert Path(result["preview"]).stat().st_size > 0
+    assert list(tmp_path.glob("*.nc")) == [tmp_path / "map.nc"]
+    with xr.open_dataset(result["file"]) as saved:
+        np.testing.assert_allclose(saved.x_field.values, [[np.nan, 3, 5], [0, 2, 4]])
+        np.testing.assert_allclose(saved.longitude, [-120., -119., -118.])
+        assert json.loads(saved.attrs["ocean_view"])["title"] == "Daily height"
+    with pytest.raises(ValueError, match="positive"):
+        save_field_map(field, "bad.nc", x="lon", y="lat", units="m", title="Height", spacing="log")
+    with pytest.raises(ValueError, match="2-D"):
+        save_field_map(field.expand_dims(time=[1]), "bad.nc", x="lon", y="lat", units="m", title="Height")
 
 
 def _signature(name, function):
@@ -92,6 +112,7 @@ async def test_interactive_expert_reads_shared_reference_not_inline_api_trials(t
         reference = figure_api_reference()
         assert api.read_text() == reference
         prompt = seen["system_prompt"]
+        assert "save_field_map" not in prompt and "Skip drafts" not in prompt
         assert str(api) in prompt and "before drawing your first figure" in prompt.lower()
         assert "Figure API" in prompt and "In interactive mode" not in prompt
         assert "ScientificFigure(*," not in prompt
@@ -221,3 +242,68 @@ def test_reference_explains_automatic_time_axes_and_caller_split_antimeridian():
     assert "source_handle` selects" in reference
     assert "conclusions` records" in reference
     assert "spatial_context` supplies" in reference
+
+
+@pytest.mark.parametrize("period", ["2019-02-04", "2019-02"])
+def test_surface_map_uses_exact_dates_and_a_single_bound_source(tmp_path, monkeypatch, period):
+    from oceanx.research.quick_map import SurfaceMapInput, _SCRIPT
+
+    monkeypatch.setenv("OCEAN_OUTPUT_DIR", str(tmp_path / "output"))
+    folder = tmp_path / "temp" / "2019"
+    folder.mkdir(parents=True)
+    time = np.arange("2019-02-01", "2019-03-01", dtype="datetime64[D]") + np.timedelta64(12, "h")
+    values = np.arange(28 * 2 * 3 * 4, dtype=float).reshape((28, 2, 3, 4))
+    field = xr.DataArray(values, coords={"time": time, "z": [0, 10], "lat": [5, 6, 7],
+                                        "lon": [100, 101, 102, 103]}, name="temp", attrs={"units": "K"})
+    # Ordinary desktop/web imports need not follow the demo's filenames.
+    source = folder / ("ocean.nc" if period == "2019-02" else "model_temp_2019.nc")
+    field.to_netcdf(source)
+    namespace = {}
+    exec(_SCRIPT, namespace)
+    plot = namespace["_oceanx_surface_map"]
+    imported = folder if period == "2019-02" else tmp_path
+    plot([str(imported)], "temp", period)
+    expected = values[3, 0] if period.endswith("-04") else values[:, 0].mean(axis=0)
+    with xr.open_dataset(tmp_path / "output" / f"surface-temp-{period}.nc") as result:
+        np.testing.assert_allclose(result.temp.values, expected[::-1])
+    with pytest.raises(ValueError):
+        SurfaceMapInput(variable="temp", period="2019-02-29")
+    with pytest.raises(ValueError):
+        SurfaceMapInput(variable="../temp", period=period)
+    second = folder / ("other.nc4" if period == "2019-02" else "second_temp_2019.nc")
+    field.isel(time=slice(0, 3)).to_netcdf(second)
+    with pytest.raises(ValueError, match="unambiguous"):
+        plot([str(imported)], "temp", period)
+    with pytest.raises((ValueError, KeyError)):
+        plot([str(second)], "temp", period)
+
+
+def test_annual_map_keeps_leap_day_and_low_values_in_one_result(tmp_path, monkeypatch):
+    import json
+    from oceanx.research.quick_map import SurfaceMapInput, _SCRIPT
+
+    output = tmp_path / "output"
+    monkeypatch.setenv("OCEAN_OUTPUT_DIR", str(output))
+    time = np.arange("2020-01-01", "2021-01-01", dtype="datetime64[D]")
+    values = np.zeros((366, 1, 2, 3), dtype=float)
+    values[59, 0, 0, 0] = 366
+    values[:, 0, 1, 0] = np.nan
+    values[:, 0, 1, 2] = 0.001
+    values[0, 0, 1, 2] = np.nan
+    field = xr.DataArray(values, coords={"time": time, "z": [0], "lat": [5, 6], "lon": [100, 101, 102]},
+                         name="chlorophyll", attrs={"units": "mg m-3"})
+    source = tmp_path / "chlorophyll_2020.nc"
+    field.to_netcdf(source)
+    args = SurfaceMapInput(variable="chlorophyll", period="2020")
+    namespace = {}
+    exec(_SCRIPT, namespace)
+    plot = namespace["_oceanx_surface_map"]
+    plot([str(tmp_path)], args.variable, args.period)
+    assert len(list(output.glob("*.nc"))) == 1
+    with xr.open_dataset(output / "surface-chlorophyll-2020.nc") as result:
+        np.testing.assert_allclose(result.chlorophyll.values, [[np.nan, 0., 0.001], [1., 0., 0.]])
+        bar = json.loads(result.attrs["ocean_view"])["colorbar"]
+        assert bar["discrete_colors"] and bar["levels"][0] == 0 and bar["levels"][-1] == 1
+    field.isel(time=time != np.datetime64("2020-02-29")).to_netcdf(source)
+    with pytest.raises(ValueError, match="calendar day"):
+        plot([str(source)], args.variable, args.period)

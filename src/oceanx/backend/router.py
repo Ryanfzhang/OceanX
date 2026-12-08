@@ -2769,7 +2769,9 @@ class OceanRequestRouter:
         activity: str | None = None
         failure_fingerprint: str | None = None
         if isinstance(event, ToolExecutionStarted):
-            if event.tool_name == "ocean_expert_run_code":
+            if event.tool_name == "plot_surface_map":
+                state, activity = "working", "Mapping the surface field"
+            elif event.tool_name == "ocean_expert_run_code":
                 state, activity = "working", "Expert running code"
             elif event.tool_name == "web_search":
                 state, activity = "working", "Searching external scientific evidence"
@@ -2788,7 +2790,7 @@ class OceanRequestRouter:
                 failure_fingerprint = hashlib.sha256(
                     f"{event.tool_name}\0{event.output}".encode()
                 ).hexdigest()
-            elif event.tool_name == "ocean_expert_run_code":
+            elif event.tool_name in {"ocean_expert_run_code", "plot_surface_map"}:
                 state, activity = "working", "Expert interpreting the code result"
             elif event.tool_name == "web_search":
                 state, activity = "working", "Reviewing external search evidence"

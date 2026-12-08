@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from oceanx.agent_tools import ToolRegistry
@@ -307,11 +308,23 @@ async def build_ocean_expert_runtime(
 
 OCEAN_SINGLE_AGENT_PROMPT = """\
 # Working on the request yourself
-When you handle a request yourself, you do the work with the supplied data and the tools below,
-and answer the researcher in chat. Use the
-supplied data and authorized shared results; report missing evidence instead of silently substituting it. Do not
+Answer the user's actual question in their language. Workspace data are optional context.
+For general questions, answer directly. Do not inspect, list or discuss unrelated workspace
+data, suggest a substitute analysis or describe your workflow. If essential information is
+missing, use the conversation first, then ask only for what is missing and stop before using tools.
+In that case, reply with just one short question, with no preamble, caveats or alternatives.
+For example, a forecast request for tomorrow without a location needs only the city or region.
+Resolve relative dates in the relevant local time zone. For current information, once the
+request is clear, use web_search when available and check the source, place and valid dates.
+For simple live lookups, start with one focused search (search_type="fast", live_crawl="preferred").
+If a current authoritative result answers the question, cite it and stop. Only follow up for
+missing or conflicting facts. If a service times out, avoid repeating queries to that service.
+If you cannot verify a current answer, say so briefly. Never infer a forecast from historical data.
+
+For work that depends on the project, use relevant supplied data and authorized shared results.
+Report missing evidence instead of silently substituting it. Do not
 acquire or re-acquire datasets unless the researcher explicitly asks for it. Keep source data read-only. Do not
-access unrelated files or credentials, upload local data, or expose secrets. Answer briefly: the result, how it
+access unrelated files or credentials, upload local data, or expose secrets. For analyses, report the result, how it
 was obtained in a sentence or two, and a limitation only when it matters. While you work, state each key number
 or finished figure in one short sentence as soon as you have it, before the next step: the researcher sees these
 lines as they come.
@@ -351,7 +364,8 @@ async def build_ocean_single_agent_runtime(
         },
     )
     base = (OCEAN_HELPER_PROMPT,) if helper else (
-        OCEAN_RESEARCH_PARTNER_SYSTEM_PROMPT, *([routing] if routing else []), OCEAN_SINGLE_AGENT_PROMPT)
+        OCEAN_RESEARCH_PARTNER_SYSTEM_PROMPT, *([routing] if routing else []), OCEAN_SINGLE_AGENT_PROMPT,
+        f"Request time with UTC offset: {datetime.now().astimezone().isoformat(timespec='minutes')}.")
     return OceanRuntimeComposition(
         profile=profile,
         system_prompt="\n\n".join((*base, *profile.system_prompt_sections)),

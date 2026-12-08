@@ -121,7 +121,9 @@ def test_a_request_handed_over_continues_in_research_mode():
 
 def test_paper_tasks_never_receive_the_standalone_plot_shortcut():
     standalone = graphs.single_agent_task_policy([])
-    assert "A trial figure is optional" in standalone
+    assert "save the final figure directly" in standalone
+    assert "Skip drafts and cosmetic variants" in standalone
+    assert "No extra tools after a successful check" in standalone
     assert "Never apply this shortcut to reproducing, testing or applying a paper" in standalone
     for papers in (["paper.txt"], ["first.txt", "second.txt"]):
         instructions = graphs.single_agent_task_policy(papers)
@@ -130,6 +132,23 @@ def test_paper_tasks_never_receive_the_standalone_plot_shortcut():
         assert "Standalone plots" not in instructions
     for static in (False, True):
         assert "Standalone plots" not in graphs.bounded_work_policy(static)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("papers", [[], ["paper.txt"]])
+async def test_map_shortcut_only_for_single_agent_without_papers(tmp_path, monkeypatch, papers):
+    from tests.test_oceanx.test_saved_data_index import _backend
+
+    monkeypatch.setenv("OCEANX_FIGURE_DELIVERY", "interactive")
+    monkeypatch.setattr("oceanx.pdf_text.task_pdf_texts", lambda *args, **kwargs: papers)
+    async with _backend(tmp_path, monkeypatch) as (_, task, config, seen):
+        await graphs.build(config, "single_agent")
+        prompt = seen["system_prompt"]
+        assert (seen["tools"].get("plot_surface_map") is not None) == (not papers)
+        assert ("save_field_map" in prompt) == (not papers)
+        assert ("Skip drafts" in prompt) == (not papers)
+        if papers:
+            assert paper_rule(papers) in prompt
 
 
 def test_the_policies_name_the_tools_the_rule_and_the_finish_line():
@@ -159,7 +178,7 @@ def test_the_policies_name_the_tools_the_rule_and_the_finish_line():
     assert "each of the paper's figures redrawn as the paper draws it" in bounded
     # Reading only what the work needs holds for a paper's analysis too, and thinning a record is not a free way
     # to save time: a run of 2026-11-01 read whole fields and kept every 12th day of daily data.
-    assert "For every request, read only the variables" in bounded
+    assert "When a request needs data, read only the variables" in bounded
     # The researcher allowed reading, say, every fifth day of daily data when the answer says so (2026-11-03):
     # the full daily year that runs read to check a thinned record cost them about a quarter of an hour.
     assert "Reading every n-th time step is allowed when the timescale studied is much longer" in bounded
@@ -212,6 +231,13 @@ async def test_the_single_agent_and_its_helpers_answer_without_a_report(monkeypa
     assert single.system_prompt.startswith(OCEAN_RESEARCH_PARTNER_SYSTEM_PROMPT)
     assert single.system_prompt.index(HANDOFF_POLICY) < single.system_prompt.index(OCEAN_SINGLE_AGENT_PROMPT)
     assert single.system_prompt.count(HANDOFF_POLICY) == 1
+    standard = await build_ocean_single_agent_runtime(services=services)
+    for agent in (single, standard):
+        prompt = " ".join(agent.system_prompt.split())
+        assert "Workspace data are optional context" in prompt
+        assert "ask only for what is missing and stop before using tools" in prompt
+        assert "Resolve relative dates" in prompt and "Request time with UTC offset:" in prompt
+        assert "use web_search when available" in prompt
     assert HANDOFF_POLICY not in helper.system_prompt
     assert helper.system_prompt.startswith(OCEAN_HELPER_PROMPT)
     names = {tool.name for tool in single.profile.tool_registry.as_langchain_tools(
@@ -243,6 +269,7 @@ async def test_only_the_single_agent_and_its_helpers_get_a_long_command_back_as_
             kernel[role] = next(tool.services.code_seconds for tool in seen["tools"].list_tools()
                                 if tool.name == "ocean_expert_run_code")
             await seen["filesystem_backend"].default.aexecute("python years.py")
+    assert "plot_surface_map" not in tools[HELPER] | tools["ocean_process_expert"]
     assert waits == {SINGLE_AGENT: JOB_WAIT_SECONDS, HELPER: JOB_WAIT_SECONDS, "ocean_process_expert": None}
     assert commands == [None, None, RESEARCH_CODE_SECONDS]
     assert kernel == {SINGLE_AGENT: None, HELPER: None, "ocean_process_expert": RESEARCH_CODE_SECONDS}
