@@ -16,7 +16,7 @@ export type StagedImageAttachment = {fileName: string; mimeType: string; bytes: 
  * every backend Protocol v2 envelope and is never returned to the renderer.
  */
 export type ModelRoleProviderSetup = {
-  provider: 'openai' | 'anthropic';
+  provider: 'openai' | 'anthropic' | 'deepseek';
   model: string;
   baseUrl?: string;
   apiKey?: string;
@@ -25,6 +25,7 @@ export type ModelRoleProviderSetup = {
 export type ModelProviderSetup = {
   coordinator: ModelRoleProviderSetup;
   expert: ModelRoleProviderSetup;
+  advisor?: ModelRoleProviderSetup;
 };
 
 export type ModelRoleProviderStatus = {
@@ -40,6 +41,7 @@ export type ModelRoleProviderStatus = {
 export type ModelProviderStatus = {
   coordinator: ModelRoleProviderStatus;
   expert: ModelRoleProviderStatus;
+  advisor?: ModelRoleProviderStatus;
   configured: boolean;
 };
 
@@ -94,7 +96,7 @@ export type OceanDesktopBridge = {
   readLibrary?(projectPath: string | null): Promise<Record<string, unknown>>;
   forgetProject(projectPath: string): Promise<DesktopProjectEntry[]>;
   chooseWorkspaceSource(allowImages: boolean, kind?: WorkspaceSourceKind): Promise<WorkspaceSourceSelection | null>;
-  stageImageAttachment(attachment: StagedImageAttachment): Promise<WorkspaceSourceSelection>;
+  stageImageAttachment?(attachment: StagedImageAttachment): Promise<WorkspaceSourceSelection>;
   startBackend(options: DesktopBackendLaunch): Promise<DesktopBackendStatus>;
   stopBackend(): Promise<void>;
   getBackendStatus(): Promise<DesktopBackendStatus>;

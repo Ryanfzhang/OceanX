@@ -22,6 +22,7 @@ import {DesktopUpdateService} from './shared/update-service.js';
 import {UpdateStagingStore} from './shared/update-staging.js';
 
 const moduleDirectory = dirname(fileURLToPath(import.meta.url));
+const windowIcon = join(app.getAppPath(), 'assets', 'oceanx-icon.png');
 const protocolPrefix = 'OHJSON:';
 const maxFrameBytes = 1024 * 1024;
 const resourceGrantLifetimeMs = 10 * 60 * 1_000;
@@ -55,6 +56,8 @@ function configureIsolatedTestProfile(): string | null {
 }
 
 const isolatedTestProfile = configureIsolatedTestProfile();
+// All child processes, including the task sidecar, must use the same isolated role settings.
+if (isolatedTestProfile) process.env.OCEANMIND_CONFIG_DIR = join(isolatedTestProfile, 'oceanmind');
 
 let desktopUpdateService: DesktopUpdateService | null = null;
 let desktopUpdatesReady: Promise<void> = Promise.resolve();
@@ -321,7 +324,7 @@ function parseModelProviderSetup(value: unknown): ModelProviderSetup {
     throw new Error('Model provider setup is invalid.');
   }
   const setup = value as Record<string, unknown>;
-  if (Object.keys(setup).some((key) => !['coordinator', 'expert'].includes(key))) {
+  if (Object.keys(setup).some((key) => !['coordinator', 'expert', 'advisor'].includes(key))) {
     throw new Error('Model provider setup contains unsupported fields.');
   }
   const parseRole = (role: string): ModelRoleProviderSetup => {
@@ -333,8 +336,8 @@ function parseModelProviderSetup(value: unknown): ModelProviderSetup {
     if (Object.keys(item).some((key) => !['provider', 'model', 'baseUrl', 'apiKey'].includes(key))) {
       throw new Error(`${role} model setup contains unsupported fields.`);
     }
-    if (item.provider !== 'openai' && item.provider !== 'anthropic') {
-    throw new Error('Choose an OpenAI-compatible or Anthropic-compatible provider.');
+    if (item.provider !== 'openai' && item.provider !== 'anthropic' && item.provider !== 'deepseek') {
+    throw new Error('Choose a supported model provider.');
     }
     if (typeof item.model !== 'string' || !item.model.trim() || item.model.trim().toLowerCase() === 'default' || item.model.trim().length > 256) {
       throw new Error(`${role} model must be a concrete provider model ID.`);
@@ -349,7 +352,7 @@ function parseModelProviderSetup(value: unknown): ModelProviderSetup {
         let parsed: URL;
         try { parsed = new URL(endpoint); }
         catch { throw new Error('Model endpoint must be a valid HTTP(S) URL.'); }
-        if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || parsed.username || parsed.password) {
+        if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || parsed.username || parsed.password || parsed.search || parsed.hash) {
           throw new Error('Model endpoint must be an HTTP(S) URL without embedded credentials.');
         }
         result.baseUrl = endpoint;
@@ -363,7 +366,8 @@ function parseModelProviderSetup(value: unknown): ModelProviderSetup {
     }
     return result;
   };
-  return {coordinator: parseRole('coordinator'), expert: parseRole('expert')};
+  return {coordinator: parseRole('coordinator'), expert: parseRole('expert'),
+    ...(setup.advisor ? {advisor: parseRole('advisor')} : {})};
 }
 
 function parseModelProviderStatus(value: unknown): ModelProviderStatus {
@@ -399,6 +403,7 @@ function parseModelProviderStatus(value: unknown): ModelProviderStatus {
   const expert = parseRoleStatus('expert');
   return {
     coordinator, expert,
+    ...(roleMap.advisor ? {advisor: parseRoleStatus('advisor')} : {}),
     configured: coordinator.configured && expert.configured,
   };
 }
@@ -467,15 +472,11 @@ class OceanBackendSidecar {
     const argumentsForHelper = app.isPackaged
       ? [command]
       : ['-m', 'oceanx', command];
-    const helperEnvironment = process.env.OCEAN_DESKTOP_TEST_ISOLATED_PROFILE === '1'
-      ? {...process.env, OCEANMIND_CONFIG_DIR: join(app.getPath('userData'), 'oceanmind')}
-      : process.env;
     return new Promise((resolveHelper, rejectHelper) => {
       const child = spawn(executable, argumentsForHelper, {
         cwd: this.workspacePath ?? app.getPath('home'),
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
-        env: helperEnvironment,
       });
       let stdout = '';
       let stderr = '';
@@ -506,6 +507,8 @@ class OceanBackendSidecar {
         roles: {
           coordinator: {provider: setup.coordinator.provider, model: setup.coordinator.model, base_url: setup.coordinator.baseUrl ?? null, api_key: setup.coordinator.apiKey ?? null},
           expert: {provider: setup.expert.provider, model: setup.expert.model, base_url: setup.expert.baseUrl ?? null, api_key: setup.expert.apiKey ?? null},
+          ...(setup.advisor ? {advisor: {provider: setup.advisor.provider, model: setup.advisor.model,
+            base_url: setup.advisor.baseUrl ?? null, api_key: setup.advisor.apiKey ?? null}} : {}),
         },
       }) : '');
     });
@@ -1065,6 +1068,7 @@ function createWindow(): void {
     throw new Error('OceanX desktop session is unavailable.');
   }
   mainWindow = new BrowserWindow({
+    icon: windowIcon,
     width: 1440,
     height: 920,
     minWidth: 1024,
@@ -1129,6 +1133,8 @@ function recoverUpdateStaging(): void {
 }
 
 app.whenReady().then(() => {
+  // macOS uses the host Electron icon in development unless the Dock is set explicitly.
+  if (process.platform === 'darwin') app.dock?.setIcon(windowIcon);
   // Persistent partition keeps renderer localStorage (theme, density, pane width)
   // across restarts; isolated test profiles stay on a per-process in-memory partition.
   desktopSession = session.fromPartition(isolatedTestProfile ? `ocean-desktop-${process.pid}` : 'persist:ocean-desktop', {cache: false});

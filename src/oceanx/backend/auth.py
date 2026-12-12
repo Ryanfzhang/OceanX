@@ -60,6 +60,7 @@ REQUEST_CAPABILITIES = {
     "research.library.get": "workspace.read",
     "research.library.update": "workspace.write",
     "research.library.feedback.get": "workspace.read",
+    "research.library.feedback.suggest": "agent.submit",
     "research.library.feedback.save": "workspace.write",
     "research.library.mark": "workspace.write",
     "system.shutdown": "system.shutdown",

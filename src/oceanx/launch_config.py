@@ -61,14 +61,17 @@ class ModelConfig:
 def parse_model_config(payload: dict, *, namespace: str = "web") -> ModelConfig:
     common = payload.get("model", {})
     overrides = payload.get("models", {})
-    if not isinstance(common, dict) or not isinstance(overrides, dict) or set(overrides) - set(_ROLES):
+    if not isinstance(common, dict) or not isinstance(overrides, dict) or set(overrides) - {*_ROLES, "advisor"}:
         raise ValueError("Invalid model tables")
     roles = {}
-    for role in _ROLES:
+    for role in (*_ROLES, "advisor"):
+        if role == "advisor" and role not in overrides:
+            continue
         override = overrides.get(role, {})
         if not isinstance(override, dict) or (set(common) | set(override)) - _FIELDS:
             raise ValueError(f"Unknown model setting for {role}")
-        raw = {**common, **override}
+        # Advice is opt-in. Never forward a primary key to a different service.
+        raw = dict(override) if role == "advisor" else {**common, **override}
         # An override may switch from an environment credential to a literal, or vice versa.
         if "api_key" in override and "api_key_env" not in override:
             raw.pop("api_key_env", None)

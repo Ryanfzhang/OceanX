@@ -16,7 +16,7 @@ from langchain_deepseek import ChatDeepSeek
 from langchain_openai import ChatOpenAI
 
 ProviderKind = Literal["anthropic", "openai", "deepseek"]
-ModelRole = Literal["coordinator", "expert"]
+ModelRole = Literal["coordinator", "expert", "advisor"]
 
 
 @dataclass(frozen=True)
@@ -70,6 +70,8 @@ def _profile_payload(
             and isinstance(profiles.get(role_profile), dict)
         ):
             return role_profile, dict(profiles[role_profile])
+    if role == "advisor":
+        return "", {}
     active = str(settings.get("active_profile") or "ocean-desktop-api")
     if isinstance(profiles, dict) and isinstance(profiles.get(active), dict):
         raw = dict(profiles[active])
@@ -153,7 +155,14 @@ def load_model_profile(
     if not model:
         model = "claude-sonnet-4-6" if provider == "anthropic" else "gpt-5.4"
     slot = str(raw.get("credential_slot") or name)
-    api_key = _stored_api_key(provider=provider, slot=slot)
+    if role == "advisor":
+        # No fallback to the active profile, environment or a generic keyring entry.
+        entry = _read_json(ocean_config_dir() / "credentials.json").get(f"profile:{slot}")
+        api_key = str(entry.get("api_key") or "").strip() if name and isinstance(entry, dict) else ""
+        if not name:
+            model = ""
+    else:
+        api_key = _stored_api_key(provider=provider, slot=slot)
     if require_api_key and not api_key:
         raise ValueError(f"No API key is configured for the active {provider} profile")
     base_url = raw.get("base_url")
@@ -173,17 +182,26 @@ def load_model_profile(
 def save_desktop_model_profiles(
     *, setups: dict[ModelRole, OceanModelSetup], probe_vision: bool = False
 ) -> OceanModelProfile:
-    if set(setups) != {"coordinator", "expert"}:
+    if set(setups) not in ({"coordinator", "expert"}, {"coordinator", "expert", "advisor"}):
         raise ValueError("Every OceanX model role must be configured")
+    from oceanx.research.tree_store import atomic_write_text
+
     root = ocean_config_dir()
     root.mkdir(parents=True, exist_ok=True)
     slots: dict[ModelRole, str] = {
         "coordinator": "ocean-desktop-coordinator",
         "expert": "ocean-desktop-expert",
     }
-    existing_keys = {
-        role: load_model_profile(role, require_api_key=False).api_key for role in slots
-    }
+    if "advisor" in setups:
+        slots["advisor"] = "ocean-desktop-advisor"
+    existing_keys = {}
+    for role, setup in setups.items():
+        if setup.api_key:
+            continue
+        current = load_model_profile(role, require_api_key=False)
+        if not current.api_key or (current.provider, current.base_url) != (setup.provider, setup.base_url):
+            raise ValueError("Enter a new API key when changing the provider or endpoint.")
+        existing_keys[role] = current.api_key
     profiles: dict[str, dict[str, Any]] = {}
     for role, setup in setups.items():
         if setup.provider not in {"openai", "anthropic", "deepseek"}:
@@ -193,6 +211,7 @@ def save_desktop_model_profiles(
             "label": {
                 "coordinator": "Coordinator API",
                 "expert": "Expert API",
+                "advisor": "Advisor API",
             }[role],
             "provider": setup.provider,
             "api_format": "anthropic" if setup.provider == "anthropic" else "openai",
@@ -208,22 +227,26 @@ def save_desktop_model_profiles(
         "profiles": profiles,
     }
     settings_path = root / "settings.json"
-    settings_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    atomic_write_text(settings_path, json.dumps(payload, indent=2) + "\n")
     credentials_path = root / "credentials.json"
     credentials = _read_json(credentials_path)
     changed_credentials = False
+    if "advisor" not in setups and credentials.pop("profile:ocean-desktop-advisor", None) is not None:
+        changed_credentials = True
     for role, setup in setups.items():
-        next_key = setup.api_key if setup.api_key is not None else existing_keys[role]
+        next_key = setup.api_key or existing_keys[role]
         if next_key:
             credentials[f"profile:{slots[role]}"] = {"api_key": next_key}
             changed_credentials = True
     if changed_credentials:
-        credentials_path.write_text(json.dumps(credentials, indent=2) + "\n", encoding="utf-8")
+        atomic_write_text(credentials_path, json.dumps(credentials, indent=2) + "\n")
         credentials_path.chmod(0o600)
     if probe_vision:
         probed: dict[tuple[str, str, str | None, str], bool | None] = {}
         changed_capabilities = False
         for role, slot in slots.items():
+            if role == "advisor":
+                continue  # Text-only, called exclusively on explicit request.
             profile = load_model_profile(role)
             probe_key = (profile.provider, profile.model, profile.base_url, profile.api_key)
             if probe_key not in probed:
@@ -233,7 +256,7 @@ def save_desktop_model_profiles(
                 profiles[slot]["image_inputs"] = result
                 changed_capabilities = True
         if changed_capabilities:
-            settings_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            atomic_write_text(settings_path, json.dumps(payload, indent=2) + "\n")
     return load_model_profile("coordinator")
 
 

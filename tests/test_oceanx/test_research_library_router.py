@@ -354,3 +354,89 @@ async def test_optional_answer_feedback_uses_the_projects_reviews(tmp_path: Path
         assert review["answer_feedback"]["assistant"]["text"] == "Compare matched profiles."
     finally:
         await host.close()
+
+
+@pytest.mark.asyncio
+async def test_advice_is_explicit_isolated_and_bound_to_answer(tmp_path, monkeypatch):
+    import json
+
+    from langchain_core.messages import AIMessage
+
+    from oceanx.launch_config import parse_model_config
+    from oceanx.research import advisor
+    from oceanx.research.reviews import review_lines
+    from oceanx.web.backend import WebRequestRouter
+
+    config = parse_model_config({
+        "model": {"provider": "openai", "model": "main", "api_key": "main-key"},
+        "models": {"advisor": {"provider": "anthropic", "model": "reviewer", "api_key": "advisor-key"}},
+    })
+    monkeypatch.setenv("OCEANMIND_CONFIG_DIR", str(config.materialize(tmp_path / "cfg")))
+    calls = []
+    gate = asyncio.Event()
+
+    class FakeChat:
+        async def ainvoke(self, messages):
+            calls.append(json.loads(messages[-1].content))
+            await gate.wait()
+            if len(calls) == 2:
+                raise ValueError("advisor-key secret upstream error body")
+            return AIMessage(content="Check mixing against a matched control.")
+
+    def create(profile, *, request_timeout):
+        assert (profile.model, profile.api_key, request_timeout) == ("reviewer", "advisor-key", 75)
+        return FakeChat()
+
+    monkeypatch.setattr(advisor, "create_chat_model", create)
+    host = OceanBackendHost(tmp_path / "workspace" / ".oceanx", write_frame=lambda _: None)
+    try:
+        host.router = WebRequestRouter.from_native(host.router)
+        client, recorder, context = await _open_project(host, tmp_path, "ws_desktop")
+
+        async def call(name, kind, **payload):
+            await host.router.handle_payload(client, {"protocol_version": 2, "request_id": name,
+                "type": kind, "context": context, "payload": payload})
+
+        await call("req_task", "task.create", title="Storm")
+        task_id = recorder.result("req_task")["task"]["task_id"]
+        for role, message in (("user", "Cooling?\n[Task-owned immutable sources available to this turn. private]"),
+                              ("assistant", "Probably mixing.")):
+            host.store.append_task_transcript_item(task_id=task_id, item_id=role,
+                request_id="req_analysis", role=role, text=message)
+        target = {"task_id": task_id, "answer_id": "assistant"}
+        prefix = "research.library.feedback."
+        await call("req_ask", prefix + "suggest", **target, model="reviewer")
+        await call("req_human", prefix + "save", **target, text="My note", previous="")
+        assert not recorder.ended("req_ask")
+        assert recorder.result("req_human") == {"text": "My note"}
+        gate.set()
+        await recorder.wait("req_ask")
+        assert calls == [{"question": "Cooling?", "answer": "Probably mixing."}]
+        advice = recorder.result("req_ask")
+        assert advice["model"] == "reviewer"
+        await call("req_preview", prefix + "get", **target)
+        assert recorder.result("req_preview") == {"text": "My note"}
+        await call("req_accept", prefix + "save", **target, advisor_model="reviewer",
+                   text=advice["text"], previous="")
+        await call("req_read", prefix + "get", **target)
+        assert recorder.result("req_read") == {"text": "My note", "advice": advice["text"], "model": "reviewer"}
+        reviews = host.router._project_research().reviews
+        key = next(p.stem for p in reviews.root.glob("*.json"))
+        reviews.record(key, [{"aspect": "depth", "text": "Check depth.", "general": True}], reviewer="test")
+        notes = review_lines(reviews.read(key))
+        assert "My note" in notes[-2] and "reviewer" in notes[-1] and advice["text"] in notes[-1]
+        await call("req_error", prefix + "suggest", **target, model="reviewer")
+        await recorder.wait("req_error")
+        assert recorder.failure("req_error").error.code == "model_error"
+        assert "advisor-key" not in str(recorder.events)
+        await call("req_wrong", prefix + "suggest", **target, model="main")
+        await recorder.wait("req_wrong")
+        assert recorder.failure("req_wrong").error.code == "model_error"
+        host.store.append_task_transcript_item(task_id=task_id, item_id="new",
+            request_id="req_next", role="user", text="New request")
+        await call("req_stale", prefix + "suggest", **target, model="reviewer")
+        await recorder.wait("req_stale")
+        assert recorder.failure("req_stale").error.code == "invalid_request"
+        assert len(calls) == 2
+    finally:
+        await host.close()

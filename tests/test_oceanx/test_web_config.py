@@ -153,3 +153,31 @@ def test_committed_web_example_needs_no_placeholder_source_directories():
     config = load_web_config(Path(__file__).resolve().parents[2] / "web.example.toml")
     assert config.source_roots == ()
     assert config.model_config.roles["coordinator"]["model"] == "deepseek-flash"
+
+
+def test_advisor_never_inherits_primary_profile(tmp_path, monkeypatch):
+    from oceanx.model_config import load_model_profile
+    from oceanx.web.server import prepare_frame
+
+    monkeypatch.setenv("WEB_TEST_KEY", "private-main")
+    monkeypatch.setenv("OPENAI_API_KEY", "private-environment")
+    monkeypatch.setenv("OCEANMIND_CONFIG_DIR", str(tmp_path / "config"))
+    base = load_web_model_config(write_config(tmp_path))
+    base.materialize(tmp_path / "config")
+    with pytest.raises(ValueError):
+        load_model_profile("advisor")
+    extra = '\n[models.advisor]\nprovider="openai"\nmodel="reviewer"\nbase_url="https://review.invalid"\n'
+    with pytest.raises(ValueError):
+        load_web_model_config(write_config(tmp_path, extra))
+    config = load_web_model_config(write_config(tmp_path, extra + 'api_key="private-advisor"\n'))
+    config.materialize(tmp_path / "config")
+    assert load_model_profile("advisor").api_key == "private-advisor"
+    assert load_model_profile("expert").api_key == "private-main"
+    assert "private-" not in str(config.status())
+    assert "review.invalid" not in str(config.status())
+    settings = WebSettings(tmp_path / "project", tmp_path / "frontend")
+    for action in ("get", "save", "suggest"):
+        frame = {"type": f"research.library.feedback.{action}", "payload": {}}
+        assert prepare_frame(settings, frame) == frame
+    with pytest.raises(ValueError):
+        prepare_frame(settings, {"type": "research.library.update", "payload": {}})

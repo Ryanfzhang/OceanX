@@ -66,6 +66,7 @@
     "productName": "OceanX",
     "icon": "assets/oceanx-icon.png",
     "files": [
+      "assets/oceanx-icon.png",
       "dist/renderer/**",
       "dist-electron/**",
       "package.json"

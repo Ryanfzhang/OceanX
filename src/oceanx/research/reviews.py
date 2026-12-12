@@ -73,7 +73,9 @@ def review_lines(review: dict) -> list[str]:
     lines = [f"Reviewer's notes on the final answer ({len(notes)}, by {review.get('reviewer') or 'a reviewer'}):",
             *note_lines(notes)] if notes else []
     for entry in (review.get("answer_feedback") or {}).values():
-        lines.append(f"Reviewer's notes on the final answer (desktop user, question: {entry['question']}): {entry['text']}")
+        lines.append(f"Reviewer's notes on the final answer (user, question: {entry['question']}): {entry['text']}")
+    for entry in (review.get("advisor_feedback") or {}).values():
+        lines.append(f"Model advice approved by the user ({entry['model']}, question: {entry['question']}): {entry['text']}")
     return lines
 
 
@@ -100,9 +102,10 @@ class Reviews:
         found = {}
         for key, review in self._kept(self.root, REVIEW_SCHEMA, "task_key").items():
             notes = [note for note in review.get("notes") or [] if note.get("aspect") != FIGURES]
-            feedback = review.get("answer_feedback") or {}
+            feedback = [entry for field in ("answer_feedback", "advisor_feedback")
+                        for entry in review.get(field, {}).values()]
             if notes or feedback:
-                stamps = [review["noted_at"], *(entry["noted_at"] for entry in feedback.values())]
+                stamps = [review["noted_at"], *(entry["noted_at"] for entry in feedback)]
                 found[key] = {**review, "notes": notes, "noted_at": max(stamps)}
         return found
 
@@ -138,9 +141,10 @@ class Reviews:
                   "noted_at": datetime.now(UTC).isoformat(), "notes": check_notes(notes)}
         path = self.root / f"{task_key}.json"
         with locked_file(path):
-            feedback = self.read(task_key).get("answer_feedback")
-            if feedback:
-                review["answer_feedback"] = feedback
+            current = self.read(task_key)
+            for field in ("answer_feedback", "advisor_feedback"):
+                if current.get(field):
+                    review[field] = current[field]
             atomic_write_text(path, json.dumps(review, ensure_ascii=False, indent=1))
         return review
 
@@ -150,7 +154,8 @@ class Reviews:
         path = self.root / f"{task_key}.json"
         return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
-    def save_feedback(self, task_key: str, answer_id: str, question: str, text: str, previous: str) -> str:
+    def save_feedback(self, task_key: str, answer_id: str, question: str, text: str, previous: str,
+                      *, advisor_model: str | None = None) -> str:
         self._finished(task_key)
         text = text.strip()
         if not 1 <= len(text) <= 2000:
@@ -160,13 +165,15 @@ class Reviews:
             now = datetime.now(UTC).isoformat()
             review = self.read(task_key) or {"schema": REVIEW_SCHEMA, "task_key": task_key,
                     "reviewer": "desktop user", "by": "person", "noted_at": now, "notes": []}
-            feedback = review.setdefault("answer_feedback", {})
+            feedback = review.setdefault("advisor_feedback" if advisor_model else "answer_feedback", {})
             current = feedback.get(answer_id, {}).get("text", "")
-            if text == current:
+            if text == current and feedback[answer_id].get("model") == advisor_model:
                 return current
             if current != previous:
                 raise ValueError("Feedback has changed. Reopen the task to load the saved version.")
             feedback[answer_id] = {"question": question, "text": text, "noted_at": now}
+            if advisor_model:
+                feedback[answer_id].update(model=advisor_model, by="model")
             atomic_write_text(path, json.dumps(review, ensure_ascii=False, indent=1))
         return text
 

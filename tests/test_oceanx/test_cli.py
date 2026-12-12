@@ -137,3 +137,33 @@ def test_ocean_cli_emits_a_path_free_frozen_scientific_runtime_manifest():
 
 def test_ocean_default_state_is_project_local(tmp_path):
     assert default_state_dir(tmp_path) == tmp_path / ".oceanx"
+
+
+def test_advisor_setup_retains_only_same_endpoint_key(tmp_path, monkeypatch):
+    import pytest
+    from oceanx import model_config
+    from oceanx.cli import _desktop_provider_setup
+
+    monkeypatch.setenv("OCEANMIND_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("OPENAI_API_KEY", "generic-key")
+    probes = []
+    monkeypatch.setattr(model_config, "probe_profile_vision", lambda profile: probes.append(profile.model))
+    roles = {role: dict(provider="openai", model=role, api_key=f"secret-{role}", base_url=None)
+             for role in ("coordinator", "expert", "advisor")}
+    status = _desktop_provider_setup({"roles": roles})
+    assert status["roles"]["advisor"]["model"] == "advisor"
+    assert "secret-" not in str(status) and "advisor" not in probes
+    for value in roles.values():
+        value["api_key"] = None
+    roles["advisor"]["model"] = "stronger"
+    _desktop_provider_setup({"roles": roles})
+    assert model_config.load_model_profile("advisor").api_key == "secret-advisor"
+    roles["advisor"]["base_url"] = "https://changed.invalid"
+    with pytest.raises(ValueError):
+        _desktop_provider_setup({"roles": roles})
+    assert model_config.load_model_profile("advisor").base_url is None
+    del roles["advisor"]
+    _desktop_provider_setup({"roles": roles})
+    assert "secret-advisor" not in (tmp_path / "credentials.json").read_text()
+    with pytest.raises(ValueError):
+        model_config.load_model_profile("advisor")

@@ -27,13 +27,16 @@ export async function installWebBridge(): Promise<void> {
   let connectReady!: () => void;
   const connected = new Promise<void>((resolve) => {connectReady = resolve;});
   const connect = () => {
-    socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/protocol`);
-    socket.onopen = () => {
+    const current = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/protocol`);
+    socket = current;
+    current.onopen = () => {
       if (first) {first = false; connectReady(); return;}
       void configuration().then((config) => {
         const ready = config.backend.readyEvent;
-        if (ready) emit({kind: 'event', payload: {...ready, event_id: `web_reconnect_${crypto.randomUUID()}`}});
-      }).catch(() => undefined);
+        if (current !== socket || current.readyState !== WebSocket.OPEN) return;
+        if (!ready) {current.close(); return;}
+        emit({kind: 'event', payload: {...ready, event_id: `web_reconnect_${crypto.randomUUID()}`}});
+      }).catch(() => current.close());
     };
     socket.onmessage = (event) => {
       try {emit(JSON.parse(String(event.data)) as BackendFrame);}
@@ -70,7 +73,6 @@ export async function installWebBridge(): Promise<void> {
     listProjects: async () => [{...initial.project, lastOpenedAt: Date.now()}],
     forgetProject: async () => [{...initial.project, lastOpenedAt: Date.now()}],
     chooseWorkspaceSource: chooseSource,
-    stageImageAttachment: unavailable,
     startBackend: async () => {
       const config = await configuration();
       if (config.backend.readyEvent) setTimeout(() => emit({kind: 'event',

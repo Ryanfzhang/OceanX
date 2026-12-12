@@ -51,6 +51,8 @@ On **Apple silicon Macs**, open the DMG and drag **OceanX** into **Applications*
 3. **Ask a question.** Try *Map the mean sea surface temperature for September 2018. Show the units and mark missing observations.* Adjust the dates to match your file.
 4. **Check the work.** Open the figure, download the analysis notebook under **Supplementary Materials**, or ask a follow-up in the same task.
 
+For a second opinion, enable **Advisor** in **Settings → Role APIs** and enter a separate model and key. **Ask advisor** sends the question and completed answer to that model on demand. Save its advice separately from your own feedback or add it to a follow-up. The [web workspace](docs/web/server.md#research-feedback-and-a-second-opinion) uses the server's advisor configuration.
+
 Model requests can include excerpts from attached sources and analysis results. Choose a provider appropriate for your data.
 
 ---

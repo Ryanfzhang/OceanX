@@ -176,6 +176,7 @@ export function App(): React.JSX.Element {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [modelProvider, setModelProvider] = useState<ModelProviderStatus | null>(null);
   const [modelSaving, setModelSaving] = useState(false);
+  const [modelError, setModelError] = useState('');
   const [runtime, setRuntime] = useState<ReturnType<typeof parseDesktopRuntimeCapabilities>>(null);
   const [density, setDensity] = useState<DisplayDensity>('comfortable');
   const [parallelExperts, setParallelExpertsState] = useState<ParallelExperts>(() => readParallelExperts(window.localStorage));
@@ -316,9 +317,25 @@ export function App(): React.JSX.Element {
   }, [send]);
 
   const libraryRequest = useCallback((type: string, payload: EventPayload, onResult: (result: EventPayload) => void, onError: (message: string) => void) => {
-    const id = request(type, payload, onResult, false, false, (message) => onError(message));
-    if (!id) onError(text('Open a project first.', '请先打开项目。'));
-  }, [request, text]);
+    if (!type.startsWith('research.library.feedback.')) {
+      if (!request(type, payload, onResult, false, false, onError)) onError('Open a project first. / 请先打开项目。');
+      return;
+    }
+    // Lost replies must not permanently disable feedback or trigger a second paid call.
+    const id = request(type, payload, (result) => {
+      window.clearTimeout(timer);
+      onResult(result);
+    }, false, false, (message) => {
+      window.clearTimeout(timer);
+      onError(message);
+    });
+    if (!id) {onError('Open a project first. / 请先打开项目。'); return;}
+    const timer = window.setTimeout(() => {
+      if (!handlers.current.delete(id)) return;
+      errorHandlers.current.delete(id);
+      onError('Reply timed out. Reopen this task to check saved feedback. / 请求超时，请重新打开任务核对建议。');
+    }, type.endsWith('.suggest') ? 105_000 : 30_000);
+  }, [request]);
 
   const refreshTasks = useCallback(() => {
     request('task.list', {include_archived: false, limit: 200}, (result) => {
@@ -722,8 +739,15 @@ export function App(): React.JSX.Element {
   const dispatchResearchRequest = (userText: string, task: ResearchTask) => {
     const activePaperMode = readPaperAcquisitionMode(window.localStorage, paperAcquisitionStorageKey(workspacePathRef.current, task.task_id));
     const id = requestId('session_submit');
+    activeRequestRef.current = id;
     setTranscript((current) => [...current, optimisticUser(id, userText)]); setPrompt(''); setStreaming(''); setTeam(null); setActiveRequestId(id); setInlineStatus(null);
-    void send({protocol_version: 2, request_id: id, type: 'session.submit', payload: {text: userText, context_refs: [], literature_acquisition_mode: activePaperMode, workflow_mode: 'auto', max_parallel_experts: readParallelExperts(window.localStorage)}, context: {...contextRef.current!, task_id: task.task_id}, expected_workspace_revision: workspaceRef.current?.revision ?? 0, expected_task_revision: task.task_revision});
+    void send({protocol_version: 2, request_id: id, type: 'session.submit', payload: {text: userText, context_refs: [], literature_acquisition_mode: activePaperMode, workflow_mode: 'auto', max_parallel_experts: readParallelExperts(window.localStorage)}, context: {...contextRef.current!, task_id: task.task_id}, expected_workspace_revision: workspaceRef.current?.revision ?? 0, expected_task_revision: task.task_revision}).then((sent) => {
+      if (sent || taskRef.current?.task_id !== task.task_id || activeRequestRef.current !== id) return;
+      activeRequestRef.current = null;
+      setActiveRequestId(null);
+      setTranscript((current) => current.filter((item) => item.item_id !== `optimistic_${id}`));
+      setPrompt((current) => [userText, current].filter(Boolean).join('\n'));
+    });
   };
   const toggleVoiceInput = () => {
     if (listening) {
@@ -829,7 +853,7 @@ export function App(): React.JSX.Element {
   });
   const submit = () => {
     const enteredText = prompt.trim(); const task = taskRef.current;
-    if ((!enteredText && !pendingImage) || !task || task.status === 'archived' || task.active_request_id || sourceImporting) return;
+    if (activeRequestRef.current || activeRequestId || (!enteredText && !pendingImage) || !task || task.status === 'archived' || task.active_request_id || sourceImporting) return;
     const userText = enteredText || text('Analyze the attached image.', '请分析所附图片。');
     const paperCommand = parsePaperAcquisitionCommand(userText);
     if (paperCommand && !pendingImage) {
@@ -855,6 +879,7 @@ export function App(): React.JSX.Element {
     }
     const attachment = pendingImage;
     setSourceImporting(true);
+    if (!window.oceanDesktop.stageImageAttachment) {setSourceImporting(false); return;}
     void window.oceanDesktop.stageImageAttachment({
       fileName: attachment.fileName,
       mimeType: attachment.mimeType,
@@ -924,6 +949,13 @@ export function App(): React.JSX.Element {
   const pasteIntoPrompt = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const image = Array.from(event.clipboardData.items).find((item) => item.type.startsWith('image/'));
     if (!image) return;
+    if (!window.oceanDesktop.stageImageAttachment) {
+      if (!event.clipboardData.getData('text/plain')) {
+        event.preventDefault();
+        setAttachmentNotice(text('Image paste is only supported on desktop.', '仅桌面端支持粘贴图片。'));
+      }
+      return;
+    }
     event.preventDefault();
     if (!modelProvider?.expert.imageInputs) {
       setAttachmentNotice(text('Images are unavailable for this model.', '当前模型不支持图片。'));
@@ -1225,8 +1257,16 @@ export function App(): React.JSX.Element {
     });
   };
   openTaskResultRef.current = openTaskResult;
-  const closeResult = () => {openResultKey.current = null; setResultSurface(null); setNotebookCells([]); setResultData(null); setResultPreviewUrl(null); setResultFileUrl(null); setResultPdfUrl(null); setReportMarkdown(''); setReportResources([]); setResultError(null);};
-  const configureModel = (setup: ModelProviderSetup) => {setModelSaving(true); void window.oceanDesktop.configureModelProvider(setup).then((next) => {setModelProvider(next); setModelSaving(false); if (next.configured) setSettingsOpen(false);}).catch(() => setModelSaving(false));};
+  const closeResult = () => {openResultKey.current = null; setResultSurface(null); setResultLoading(false); setNotebookCells([]); setResultData(null); setResultPreviewUrl(null); setResultFileUrl(null); setResultPdfUrl(null); setReportMarkdown(''); setReportResources([]); setResultError(null);};
+  const configureModel = (setup: ModelProviderSetup) => {
+    setModelSaving(true);
+    setModelError('');
+    void window.oceanDesktop.configureModelProvider(setup).then((next) => {
+      setModelProvider(next);
+      if (next.configured) setSettingsOpen(false);
+    }).catch(() => setModelError(text('Could not save model settings. Check the endpoints and API keys.',
+      '未能保存模型设置，请检查接口地址和密钥。'))).finally(() => setModelSaving(false));
+  };
   const deleteTask = () => {
     if (!deleteCandidate) return;
     const {task, projectPath} = deleteCandidate;
@@ -1323,7 +1363,10 @@ export function App(): React.JSX.Element {
           {activeTask && <button onClick={() => setDeleteCandidate({task: activeTask, projectPath: workspacePath ?? ''})} title={text('Delete task', '删除任务')}><Trash2 size={16} /></button>}
         </div>
       </header>
-      <div className={`conversation-scroll${activeTask ? '' : ' welcome-scroll'}`}>{activeTask ? <ConversationTranscript onReviewRequest={libraryRequest} loading={taskLoading} transcript={transcript} streaming={streaming} activeRequestId={activeRequestId} requestActivity={requestActivity} task={activeTask} workspacePath={workspacePath} outputs={outputs} manifests={manifests} taskResults={taskResults} team={team} teamSnapshots={teamSnapshots} pendingInteraction={pendingInteraction} interactionAnswer={interactionAnswer} onInteractionAnswer={setInteractionAnswer} onInteractionSubmit={answer} onOpenResult={openResult} onOpenTaskResult={openTaskResult} onOpenTaskResultFile={openTaskResultFile} onOpenReport={openExpertReport} thumbnails={thumbnails} /> : <OceanXWelcome projectName={projectName} hasProject={Boolean(workspacePath)} title={newTaskTitle} onTitle={setNewTaskTitle} onCreateTask={createTask} onChooseProject={() => void chooseProject()} pendingSources={welcomeSources.map((source) => source.name)} sourceBusy={sourceImporting} onAddSource={(kind) => void chooseSource(kind, true)} onRemoveSource={(index) => setWelcomeSources((current) => current.filter((_, position) => position !== index))} />}</div>
+      <div className={`conversation-scroll${activeTask ? '' : ' welcome-scroll'}`}>{activeTask ? <ConversationTranscript onReviewRequest={libraryRequest}
+        advisorModel={modelProvider?.advisor?.configured ? modelProvider.advisor.model : undefined}
+        onUseFeedback={(note) => setPrompt((current) => [current, note].filter(Boolean).join('\n\n'))}
+        onAdvisorSetup={() => setSettingsOpen(true)} loading={taskLoading} transcript={transcript} streaming={streaming} activeRequestId={activeRequestId} requestActivity={requestActivity} task={activeTask} workspacePath={workspacePath} outputs={outputs} manifests={manifests} taskResults={taskResults} team={team} teamSnapshots={teamSnapshots} pendingInteraction={pendingInteraction} interactionAnswer={interactionAnswer} onInteractionAnswer={setInteractionAnswer} onInteractionSubmit={answer} onOpenResult={openResult} onOpenTaskResult={openTaskResult} onOpenTaskResultFile={openTaskResultFile} onOpenReport={openExpertReport} thumbnails={thumbnails} /> : <OceanXWelcome projectName={projectName} hasProject={Boolean(workspacePath)} title={newTaskTitle} onTitle={setNewTaskTitle} onCreateTask={createTask} onChooseProject={() => void chooseProject()} pendingSources={welcomeSources.map((source) => source.name)} sourceBusy={sourceImporting} onAddSource={(kind) => void chooseSource(kind, true)} onRemoveSource={(index) => setWelcomeSources((current) => current.filter((_, position) => position !== index))} />}</div>
       {activeTask ? <div className="composer-wrap">
         {inlineStatus ? <div className="inline-status"><span>{inlineStatus}</span><button onClick={() => setInlineStatus(null)}><X size={14} /></button></div> : null}
         <div className="composer-stack">
@@ -1384,7 +1427,7 @@ export function App(): React.JSX.Element {
     {resultSurface?.kind === 'data' ? <DataWorkbench document={resultSurface.document} loading={resultLoading} error={resultError} downloadUrl={resultFileUrl} onClose={closeResult} />
       : resultSurface?.kind === 'notebook' ? <NotebookWorkbench document={resultSurface.document} loading={resultLoading} error={resultError} cells={notebookCells} downloadUrl={resultFileUrl} onClose={closeResult} />
       : resultSurface?.kind === 'report' ? <ReportWorkbench document={resultSurface.document} loading={resultLoading} markdown={reportMarkdown} resources={reportResources} resultLinks={reportResultLinks} error={resultError} onOpenResource={openReportResource} onClose={closeResult} /> : <ResultWorkbench document={resultSurface?.kind === 'interactive_view' ? resultSurface.document : null} loading={resultLoading} data={resultData} featureId={resultFeatureId} previewUrl={resultPreviewUrl} downloadUrl={resultFileUrl} onOpenPdf={resultPdfUrl ? () => openReportResource({url: resultPdfUrl}) : undefined} error={resultError} onClose={closeResult} dark={resolvedTheme === 'dark'} />}
-    <DesktopSettingsDialog open={settingsOpen} status={status} projectName={projectName} runtime={runtime} modelProvider={modelProvider} modelProviderSaving={modelSaving} displayDensity={density} onDisplayDensity={setDensity} appearanceTheme={appearanceTheme} onAppearanceTheme={setAppearanceTheme} parallelExperts={parallelExperts} onParallelExperts={setParallelExperts} onConfigureModelProvider={configureModel} update={update} onCheckForUpdate={() => void window.oceanDesktop.checkForUpdate().then(setUpdate)} onInstallUpdate={() => void window.oceanDesktop.installPreparedUpdate().then(setUpdate)} onClose={() => setSettingsOpen(false)} />
+    <DesktopSettingsDialog open={settingsOpen} status={status} projectName={projectName} runtime={runtime} modelProvider={modelProvider} modelProviderSaving={modelSaving} modelError={modelError} displayDensity={density} onDisplayDensity={setDensity} appearanceTheme={appearanceTheme} onAppearanceTheme={setAppearanceTheme} parallelExperts={parallelExperts} onParallelExperts={setParallelExperts} onConfigureModelProvider={configureModel} update={update} onCheckForUpdate={() => void window.oceanDesktop.checkForUpdate().then(setUpdate)} onInstallUpdate={() => void window.oceanDesktop.installPreparedUpdate().then(setUpdate)} onClose={() => {setModelError(''); setSettingsOpen(false);}} />
     {libraryOpen && <ResearchLibraryDialog activePath={context ? workspacePath : null} projects={projects}
       onClose={() => setLibraryOpen(false)} request={libraryRequest} />}
     <TaskDeleteDialog task={deleteCandidate?.task ?? null} onCancel={() => setDeleteCandidate(null)} onConfirm={deleteTask} />

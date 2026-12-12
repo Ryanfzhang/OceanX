@@ -99,6 +99,9 @@ def _desktop_provider_status() -> dict[str, object]:
         role: load_model_profile(role, require_api_key=False)
         for role in ("coordinator", "expert")
     }
+    advisor = load_model_profile("advisor", require_api_key=False)
+    if advisor.api_key:
+        profiles["advisor"] = advisor
     profile = profiles["coordinator"]
     role_payload = {
         role: {
@@ -108,7 +111,7 @@ def _desktop_provider_status() -> dict[str, object]:
             "model": item.model,
             "base_url": item.base_url,
             "configured": bool(item.api_key),
-            "image_inputs": profile_supports_vision(item) if item.api_key else False,
+            "image_inputs": profile_supports_vision(item) if item.api_key and role != "advisor" else False,
         }
         for role, item in profiles.items()
     }
@@ -141,7 +144,11 @@ def _desktop_provider_setup(raw: object) -> dict[str, object]:
     from oceanx.model_config import OceanModelSetup, save_desktop_model_profiles
 
     setups = {}
-    for role in ("coordinator", "expert"):
+    if set(role_payloads) - {"coordinator", "expert", "advisor"}:
+        raise ValueError("Unknown role")
+    for role in ("coordinator", "expert", "advisor"):
+        if role == "advisor" and role not in role_payloads:
+            continue
         item = role_payloads.get(role) if isinstance(role_payloads, dict) else None
         if not isinstance(item, dict) or set(item) != {"provider", "model", "base_url", "api_key"}:
             raise ValueError(f"Invalid {role} model setup")
@@ -149,7 +156,7 @@ def _desktop_provider_setup(raw: object) -> dict[str, object]:
         model = item["model"]
         base_url = item["base_url"]
         api_key = item["api_key"]
-        if provider_kind not in {"openai", "anthropic"}:
+        if provider_kind not in {"openai", "anthropic", "deepseek"}:
             raise ValueError("Unsupported model provider")
         if not isinstance(model, str) or not model.strip() or model.strip().lower() == "default" or len(model.strip()) > 256:
             raise ValueError(f"{role} model name is invalid")

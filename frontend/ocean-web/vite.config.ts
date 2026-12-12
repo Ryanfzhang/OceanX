@@ -27,7 +27,6 @@ export default defineConfig({
           'ProjectTaskSidebar.js': 'TaskSidebar.tsx',
           'OceanXWelcome.js': 'Welcome.tsx',
           'DesktopSettingsDialog.js': 'SettingsDialog.tsx',
-          'AnswerReviewBox.js': 'NoResearchLibrary.tsx',
           'ResearchLibraryDialog.js': 'NoResearchLibrary.tsx',
         };
         const name = source.split('/').at(-1)!;

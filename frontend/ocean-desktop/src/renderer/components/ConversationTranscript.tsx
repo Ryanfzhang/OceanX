@@ -465,8 +465,11 @@ export function ConversationTranscript({
   onOpenTaskResultFile = () => undefined,
   onOpenReport = () => undefined,
   thumbnails = {},
-  onReviewRequest,
+  onReviewRequest, advisorModel, onUseFeedback, onAdvisorSetup,
 }: {
+  advisorModel?: string;
+  onUseFeedback?: (note: string) => void;
+  onAdvisorSetup?: () => void;
   onReviewRequest?: LibraryRequest;
   loading: boolean;
   transcript: TranscriptItem[];
@@ -653,7 +656,8 @@ export function ConversationTranscript({
           {onReviewRequest && task && !activeRequestId && !task.active_request_id && group === groups.at(-1)
             && (!task.workflow || task.workflow.state === 'completed') && group.finalItem.role === 'assistant' && !group.finalItem.interrupted && final.trim()
             ? <AnswerReviewBox key={task.task_id + group.finalItem.item_id} taskId={task.task_id}
-                answerId={group.finalItem.item_id} request={onReviewRequest} /> : null}
+                answerId={group.finalItem.item_id} request={onReviewRequest} advisorModel={advisorModel}
+                onUseFeedback={onUseFeedback} onAdvisorSetup={onAdvisorSetup} /> : null}
         </article> : null}
       </section>;
     })}

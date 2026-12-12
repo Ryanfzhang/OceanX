@@ -39,3 +39,10 @@ max_tokens = 65536
 # model = "your-model-id"
 # base_url = "https://your-provider.example/v1"
 # api_key_env = "EXPERT_API_KEY"
+
+# Optional, independent text-only second opinion. These fields do not inherit [model].
+# [models.advisor]
+# provider = "openai"
+# model = "your-advisor-model"
+# base_url = "https://api.openai.com/v1"
+# api_key_env = "OCEANX_ADVISOR_API_KEY"

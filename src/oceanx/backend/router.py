@@ -95,6 +95,7 @@ from oceanx.protocol.v2.models import (
     ResearchLibraryGetRequest,
     AnswerFeedbackGetRequest,
     AnswerFeedbackSaveRequest,
+    AnswerFeedbackSuggestRequest,
     ResearchLibraryMarkRequest,
     ResearchLibraryUpdateRequest,
     DisclosurePolicyUpdatedEvent,
@@ -714,8 +715,8 @@ class OceanRequestRouter:
         if isinstance(request, PortableExportCreateRequest):
             await self._portable_export_create(client, request)
             return
-        if isinstance(request, ResearchLibraryUpdateRequest):
-            self._start_library_update(client, request)
+        if isinstance(request, (ResearchLibraryUpdateRequest, AnswerFeedbackSuggestRequest)):
+            self._start_library_request(client, request)
             return
         if isinstance(request, (ResearchLibraryGetRequest, ResearchLibraryMarkRequest,
                                 AnswerFeedbackGetRequest, AnswerFeedbackSaveRequest)):
@@ -1603,8 +1604,9 @@ class OceanRequestRouter:
         asyncio.get_running_loop().create_task(run())
         asyncio.get_running_loop().create_task(write_wiki())
 
-    def _start_library_update(self, client: BackendClient, request: ResearchLibraryUpdateRequest) -> None:
-        """Run "Update now" off the connection's request loop; the reply is sent when it is done.
+    def _start_library_request(self, client: BackendClient,
+                              request: ResearchLibraryUpdateRequest | AnswerFeedbackSuggestRequest) -> None:
+        """Keep slow library and advisor calls off the connection's request loop.
 
         A review reads the final answer of every newly finished task and can take many minutes.
         The loop answers one request at a time, so awaited there the update would leave every
@@ -1625,6 +1627,48 @@ class OceanRequestRouter:
         self._library_updates.add(task)
         task.add_done_callback(self._library_updates.discard)
 
+    def _feedback_target(self, request: AnswerFeedbackSaveRequest | AnswerFeedbackSuggestRequest):
+        payload = request.payload
+        task = self._task_in_workspace(payload.task_id, request)
+        snapshot = self.store.task_snapshot(task_id=task.task_id, transcript_limit=500)
+        transcript = snapshot.transcript
+        item = next((item for item in reversed(transcript) if item.role in ("assistant", "user", "system")), None)
+        if (snapshot.task.active_request_id or (snapshot.workflow and snapshot.workflow.state != "completed")
+                or not item or item.item_id != payload.answer_id or item.role != "assistant"
+                or item.interrupted or not item.text.strip()):
+            raise ValueError("The answer has changed. Reopen the completed task to review it.")
+        question = next((q.text for q in reversed(transcript) if q.role == "user" and
+                         (item.request_id is None or q.request_id == item.request_id)), "")
+        question = question.partition("[Task-owned immutable sources available to this turn.")[0].strip()
+        return item, question, transcript
+
+    async def _suggest_feedback(self, client: BackendClient, request: AnswerFeedbackSuggestRequest) -> None:
+        from oceanx.research.advisor import suggest_feedback
+
+        try:
+            item, question, _ = self._feedback_target(request)
+            if len(question) + len(item.text) > 80_000:
+                raise ValueError("This answer is too long for the advisor.")
+        except (ValueError, RequestStoreError) as exc:
+            await self._fail_request(client, request, code="invalid_request", message=str(exc),
+                                     recoverable=True, details={})
+            return
+        try:
+            text = await suggest_feedback(question, item.text, request.payload.model)
+        except Exception:  # noqa: BLE001 - never persist upstream error bodies, prompts or keys
+            await self._fail_request(client, request, code="model_error", recoverable=True,
+                                     message="Advisor unavailable. Check the advisor API or retry.", details={})
+            return
+        try:
+            self._feedback_target(request)
+        except (ValueError, RequestStoreError):
+            await self._fail_request(client, request, code="invalid_request", recoverable=True,
+                                     message="The answer has changed. Reopen the task.", details={})
+            return
+        terminal = self._completed_event(client, request, result={"text": text, "model": request.payload.model})
+        self.store.commit_terminal(request.request_id, terminal)
+        await self._broadcast_committed_terminal(client, terminal)
+
     def _answer_feedback(self, request: AnswerFeedbackGetRequest | AnswerFeedbackSaveRequest) -> dict:
         from oceanx.research.memory import TASK_RECORD, task_key
 
@@ -1637,31 +1681,31 @@ class OceanRequestRouter:
         has_tree = tree.is_file() or (project.memory.digests / f"{tree_key}.json").is_file()
         key = tree_key if has_tree else task_key(folder / TASK_RECORD)
         if isinstance(request, AnswerFeedbackGetRequest):
-            entry = project.reviews.read(key).get("answer_feedback", {}).get(payload.answer_id, {})
-            return {"text": entry.get("text", "")}
+            review = project.reviews.read(key)
+            entry = review.get("answer_feedback", {}).get(payload.answer_id, {})
+            advice = review.get("advisor_feedback", {}).get(payload.answer_id)
+            result = {"text": entry.get("text", "")}
+            if advice:
+                result.update(advice=advice["text"], model=advice["model"])
+            return result
 
-        snapshot = self.store.task_snapshot(task_id=task.task_id, transcript_limit=500)
-        transcript = snapshot.transcript
-        item = next((item for item in reversed(transcript) if item.role in ("assistant", "user", "system")), None)
-        if (snapshot.task.active_request_id or (snapshot.workflow and snapshot.workflow.state != "completed")
-                or not item or item.item_id != payload.answer_id or item.role != "assistant"
-                or item.interrupted or not item.text.strip()):
-            raise ValueError("The answer has changed. Reopen the completed task to review it.")
-        question = next((q.text for q in reversed(transcript) if q.role == "user" and
-                         (item.request_id is None or q.request_id == item.request_id)), "")
-        question = question.partition("[Task-owned immutable sources available to this turn.")[0].strip()
+        item, question, transcript = self._feedback_target(request)
         if tree.is_file():
             project.memory.digest(tree)
         elif not has_tree:
             record = self._write_request_record(task, folder, transcript)
             if record:
                 project.memory.record_requests([record])
-        saved = project.reviews.save_feedback(key, item.item_id, question, payload.text, payload.previous)
+        saved = project.reviews.save_feedback(key, item.item_id, question, payload.text, payload.previous,
+                                              advisor_model=payload.advisor_model)
         return {"text": saved}
 
     async def _research_library(self, client: BackendClient, request: RequestEnvelope) -> None:
         """The project's lessons and tools: look at them, update them now, or mark one right
         or wrong."""
+        if isinstance(request, AnswerFeedbackSuggestRequest):
+            await self._suggest_feedback(client, request)
+            return
         run = asyncio.to_thread
         try:
             project = self._project_research()

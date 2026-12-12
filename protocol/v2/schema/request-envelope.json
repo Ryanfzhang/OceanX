@@ -88,6 +88,20 @@
     "AnswerFeedbackSavePayload": {
       "additionalProperties": false,
       "properties": {
+        "advisor_model": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Advisor Model"
+        },
         "answer_id": {
           "maxLength": 256,
           "minLength": 1,
@@ -181,6 +195,98 @@
         "context"
       ],
       "title": "AnswerFeedbackSaveRequest",
+      "type": "object"
+    },
+    "AnswerFeedbackSuggestPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "answer_id": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Answer Id",
+          "type": "string"
+        },
+        "model": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "task_id": {
+          "maxLength": 128,
+          "pattern": "^task_[A-Za-z0-9_-]+$",
+          "title": "Task Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "answer_id",
+        "model"
+      ],
+      "title": "AnswerFeedbackSuggestPayload",
+      "type": "object"
+    },
+    "AnswerFeedbackSuggestRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "context": {
+          "$ref": "#/$defs/RequestContext"
+        },
+        "expected_task_revision": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Task Revision"
+        },
+        "expected_workspace_revision": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Workspace Revision"
+        },
+        "payload": {
+          "$ref": "#/$defs/AnswerFeedbackSuggestPayload"
+        },
+        "protocol_version": {
+          "const": 2,
+          "title": "Protocol Version",
+          "type": "integer"
+        },
+        "request_id": {
+          "maxLength": 128,
+          "pattern": "^req_[A-Za-z0-9_-]+$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "type": {
+          "const": "research.library.feedback.suggest",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "protocol_version",
+        "request_id",
+        "type",
+        "payload",
+        "context"
+      ],
+      "title": "AnswerFeedbackSuggestRequest",
       "type": "object"
     },
     "ArtifactCreatePayload": {
@@ -3760,6 +3866,7 @@
       "request.status.get": "#/$defs/RequestStatusGetRequest",
       "research.library.feedback.get": "#/$defs/AnswerFeedbackGetRequest",
       "research.library.feedback.save": "#/$defs/AnswerFeedbackSaveRequest",
+      "research.library.feedback.suggest": "#/$defs/AnswerFeedbackSuggestRequest",
       "research.library.get": "#/$defs/ResearchLibraryGetRequest",
       "research.library.mark": "#/$defs/ResearchLibraryMarkRequest",
       "research.library.update": "#/$defs/ResearchLibraryUpdateRequest",
@@ -3904,6 +4011,9 @@
     },
     {
       "$ref": "#/$defs/AnswerFeedbackSaveRequest"
+    },
+    {
+      "$ref": "#/$defs/AnswerFeedbackSuggestRequest"
     }
   ]
 }

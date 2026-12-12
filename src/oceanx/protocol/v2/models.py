@@ -184,7 +184,12 @@ class AnswerFeedbackGetPayload(TaskIdPayload):
     answer_id: str = Field(min_length=1, max_length=256)
 
 
+class AnswerFeedbackSuggestPayload(AnswerFeedbackGetPayload):
+    model: str = Field(min_length=1, max_length=256)
+
+
 class AnswerFeedbackSavePayload(AnswerFeedbackGetPayload):
+    advisor_model: str | None = Field(default=None, min_length=1, max_length=256)
     text: str = Field(min_length=1, max_length=2000)
     previous: str = Field(max_length=2000)
 
@@ -628,6 +633,12 @@ class AnswerFeedbackGetRequest(RequestBase):
     context: RequestContext
 
 
+class AnswerFeedbackSuggestRequest(RequestBase):
+    type: Literal["research.library.feedback.suggest"]
+    payload: AnswerFeedbackSuggestPayload
+    context: RequestContext
+
+
 class AnswerFeedbackSaveRequest(RequestBase):
     type: Literal["research.library.feedback.save"]
     payload: AnswerFeedbackSavePayload
@@ -688,6 +699,7 @@ RequestEnvelope = Annotated[
         ResearchLibraryMarkRequest,
         AnswerFeedbackGetRequest,
         AnswerFeedbackSaveRequest,
+        AnswerFeedbackSuggestRequest,
     ],
     Field(discriminator="type"),
 ]

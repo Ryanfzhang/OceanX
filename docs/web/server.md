@@ -7,7 +7,7 @@ is ignored by Git; only the example is committed. Desktop settings and agent
 implementation are unchanged.
 
 The sidebar lists tasks directly. There is no account system, filesystem browser,
-Review UI or automatic library learning. Multiple browser tabs share the owner's
+project-wide Review UI or automatic library learning. Multiple browser tabs share the owner's
 existing native task backend.
 
 ## Install, configure and run
@@ -75,6 +75,27 @@ are generated automatically from `web.toml` on startup; **do not edit them**.
 They let the web entry reuse the existing native adapters without modifying
 `~/.oceanmind` or Desktop. Restart the web service after changing configuration,
 finishing any active task first. Invalid settings stop startup without quoting keys.
+
+## Research feedback and a second opinion
+
+You can write feedback beneath a completed answer without configuring another API.
+To enable **Ask advisor**, set the following in `web.toml` and restart the web service.
+The server reads the key from its environment. The browser never receives it.
+
+```toml
+[models.advisor]
+provider = "openai"
+model = "your-advisor-model"
+base_url = "https://api.openai.com/v1"
+api_key_env = "OCEANX_ADVISOR_API_KEY"
+```
+
+The advisor has a separate profile and does not inherit the main provider's key.
+The button sends the current question and answer text, which may contain research
+results, to that provider. It gives the advisor no tools or access to attached files.
+The preview does not enter the project's review notes until you save it. Human and
+advisor notes are stored separately. **Add to follow-up** appends a suggestion to
+the composer for editing. Press **Send** to start further work.
 
 ## Access and long sessions
 

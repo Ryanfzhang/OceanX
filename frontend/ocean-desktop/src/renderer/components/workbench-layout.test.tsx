@@ -946,7 +946,10 @@ describe('research workbench layout', () => {
       ]}
       streaming=""
       activeRequestId={null}
-      task={null}
+      task={{task_id: 'task_supplement', workspace_id: 'ws_supplement', title: 'Analysis', status: 'completed',
+        task_revision: 4, workflow: {request_id: 'req_supplement', state: 'completed', activity: 'Complete'}}}
+      onReviewRequest={() => undefined}
+      advisorModel="strong-advisor"
       workspacePath="/tmp/workspace"
       outputs={[]}
       manifests={[]}
@@ -958,6 +961,9 @@ describe('research workbench layout', () => {
       onOpenTaskResultFile={() => undefined}
     />);
 
+    expect(markup).toContain('Save feedback');
+    expect(markup).toContain('Ask advisor');
+    expect(markup).toContain('strong-advisor');
     expect(markup.indexOf('Analyze the field.')).toBeLessThan(markup.indexOf('Completed in 19m 39s'));
     expect(markup.indexOf('Completed in 19m 39s')).toBeLessThan(markup.indexOf('working-stream-header'));
     expect(markup.indexOf('working-stream-header')).toBeLessThan(markup.indexOf('The scientific conclusion is ready.'));

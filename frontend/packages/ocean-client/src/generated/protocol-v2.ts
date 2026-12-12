@@ -19,6 +19,7 @@ export interface AnswerFeedbackGetRequest {
 export interface AnswerFeedbackSavePayload {
   "task_id": string;
   "answer_id": string;
+  "advisor_model"?: string | null;
   "text": string;
   "previous": string;
 }
@@ -28,6 +29,22 @@ export interface AnswerFeedbackSaveRequest {
   "request_id": string;
   "type": "research.library.feedback.save";
   "payload": AnswerFeedbackSavePayload;
+  "context": RequestContext;
+  "expected_workspace_revision"?: number | null;
+  "expected_task_revision"?: number | null;
+}
+
+export interface AnswerFeedbackSuggestPayload {
+  "task_id": string;
+  "answer_id": string;
+  "model": string;
+}
+
+export interface AnswerFeedbackSuggestRequest {
+  "protocol_version": 2;
+  "request_id": string;
+  "type": "research.library.feedback.suggest";
+  "payload": AnswerFeedbackSuggestPayload;
   "context": RequestContext;
   "expected_workspace_revision"?: number | null;
   "expected_task_revision"?: number | null;
@@ -1246,6 +1263,6 @@ export interface WorkspaceSnapshotPayload {
   "disclosure_policy"?: DisclosurePolicySummary | null;
 }
 
-export type OceanRequest = SystemHandshakeRequest | SessionOpenRequest | SessionSubmitRequest | TaskCreateRequest | TaskListRequest | TaskGetRequest | TaskRenameRequest | TaskArchiveRequest | TaskDeleteRequest | TaskSnapshotGetRequest | TaskAgentTranscriptGetRequest | TaskReportReadRequest | TaskOutputListRequest | WorkspaceOpenRequest | WorkspaceSnapshotGetRequest | RequestStatusGetRequest | RequestCancelRequest | InteractionRespondRequest | SystemShutdownRequest | ArtifactListRequest | ArtifactGetRequest | ArtifactResourceGrantRequest | TaskResultResourceGrantRequest | TaskResultInteractiveViewGetRequest | ArtifactVersionsRequest | ArtifactCreateRequest | DatasetImportRequest | LocalSourceImportRequest | PaperImportRequest | PaperRegisterRequest | HypothesisActivateRequest | PortableExportCreateRequest | DisclosurePolicyGetRequest | DisclosurePolicySetRequest | ResearchLibraryGetRequest | ResearchLibraryUpdateRequest | ResearchLibraryMarkRequest | AnswerFeedbackGetRequest | AnswerFeedbackSaveRequest;
+export type OceanRequest = SystemHandshakeRequest | SessionOpenRequest | SessionSubmitRequest | TaskCreateRequest | TaskListRequest | TaskGetRequest | TaskRenameRequest | TaskArchiveRequest | TaskDeleteRequest | TaskSnapshotGetRequest | TaskAgentTranscriptGetRequest | TaskReportReadRequest | TaskOutputListRequest | WorkspaceOpenRequest | WorkspaceSnapshotGetRequest | RequestStatusGetRequest | RequestCancelRequest | InteractionRespondRequest | SystemShutdownRequest | ArtifactListRequest | ArtifactGetRequest | ArtifactResourceGrantRequest | TaskResultResourceGrantRequest | TaskResultInteractiveViewGetRequest | ArtifactVersionsRequest | ArtifactCreateRequest | DatasetImportRequest | LocalSourceImportRequest | PaperImportRequest | PaperRegisterRequest | HypothesisActivateRequest | PortableExportCreateRequest | DisclosurePolicyGetRequest | DisclosurePolicySetRequest | ResearchLibraryGetRequest | ResearchLibraryUpdateRequest | ResearchLibraryMarkRequest | AnswerFeedbackGetRequest | AnswerFeedbackSaveRequest | AnswerFeedbackSuggestRequest;
 
 export type OceanEvent = SystemReadyEvent | RequestAcceptedEvent | RequestCompletedEvent | RequestFailedEvent | RequestCancelledEvent | InteractionRequestedEvent | TranscriptItemAppendedEvent | AssistantDeltaEvent | AssistantTurnCompletedEvent | ToolCallStartedEvent | ToolCallCompletedEvent | ContextCompactionProgressEvent | TaskSnapshotEvent | TaskResultsChangedEvent | TeamSnapshotEvent | WorkspaceSnapshotEvent | WorkspaceChangedEvent | DisclosurePolicyUpdatedEvent | SystemShutdownEvent | SystemErrorEvent | ArtifactCreatedEvent | ArtifactVersionCreatedEvent | ArtifactStatusChangedEvent;

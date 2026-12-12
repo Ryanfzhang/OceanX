@@ -94,7 +94,9 @@ def prepare_frame(settings: WebSettings, incoming: dict) -> dict:
     frame = copy.deepcopy(incoming)
     kind = frame.get("type")
     if (kind not in REQUEST_CAPABILITIES or kind in {"system.shutdown", "portable.export.create"}
-            or (isinstance(kind, str) and kind.startswith("research.library."))):
+            or (isinstance(kind, str) and kind.startswith("research.library.") and kind not in {
+                "research.library.feedback.get", "research.library.feedback.save", "research.library.feedback.suggest",
+            })):
         raise ValueError("request_not_available")
     payload = frame.get("payload")
     if not isinstance(payload, dict):
@@ -353,8 +355,10 @@ def provider_status(model_config: WebModelConfig | None = None):
     from oceanx.model_config import load_model_profile
 
     roles = {}
-    for role in ("coordinator", "expert"):
+    for role in ("coordinator", "expert", "advisor"):
         p = load_model_profile(role, require_api_key=False)
+        if role == "advisor" and not p.api_key:
+            continue
         roles[role] = {"profile": p.name, "label": p.label, "provider": p.provider,
                        "model": p.model, "configured": bool(p.api_key), "imageInputs": bool(p.image_inputs)}
     return {**roles, "configured": all(p["configured"] for p in roles.values())}
